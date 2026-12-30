@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171B24">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Controle da TV</title>
+<style>
+:root{color-scheme:dark;--fundo:#171B24;--tecla:#262D3B;--apertada:#3D4861;--linha:#3A4457;--texto:#EEF1F6;--suave:#A9B3C5;--aviso:#FFC46B;--luz-e:transparent;--luz-d:transparent}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--fundo);color:var(--texto);font:16px/1.4 system-ui,Roboto,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+.luz{position:fixed;inset:0 auto 0 0;width:min(34vw,260px);pointer-events:none;opacity:.6;background:radial-gradient(ellipse at left,var(--luz-e),transparent 70%)}
+.luz.d{inset:0 0 0 auto;background:radial-gradient(ellipse at right,var(--luz-d),transparent 70%)}
+main{position:relative;max-width:420px;min-height:100%;margin:auto;padding:16px 20px 20px;display:flex;flex-direction:column;gap:16px}
+button,input{font:inherit;color:inherit}
+button{border:0;background:var(--tecla);border-radius:14px;min-height:52px;min-width:48px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:active,button.on{background:var(--apertada)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--texto);outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{display:flex;justify-content:space-between;gap:12px}
+#tv{background:none;padding:0;text-align:left;justify-content:flex-start;min-width:0;flex:1}
+#tv b{display:block;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+#estado{color:var(--suave);font-size:14px}
+#estado.erro{color:var(--aviso)}
+#power{border-radius:50%;width:52px;padding:0;flex:none}
+.aparelho{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--tecla);border-radius:16px;padding:4px}
+.aparelho button{min-height:44px;border-radius:12px}
+.aparelho [aria-pressed=true]{background:var(--texto);color:var(--fundo);font-weight:600}
+.fire [data-so=tv],body:not(.fire) [data-so=fire]{display:none!important}
+#alexa{touch-action:none}
+#alexa.on{background:#00769E}
+.dica{margin:0;color:var(--suave);font-size:14px}
+.dica.erro{color:var(--aviso)}
+#p4 label{margin:0 0 -8px}
+.campo{display:flex;gap:10px}
+.campo input{min-width:0}
+.campo button{flex:none;width:52px;padding:0}
+#p5{justify-content:flex-start;gap:12px}
+#p5 h2{margin:0;font-size:16px}
+.apps{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#p5 .g3 button,.apps button{min-width:0;overflow-wrap:anywhere;line-height:1.2}
+#p5 [aria-current=true]{box-shadow:inset 0 0 0 2px var(--texto)}
+#alexaTxt{text-align:center}
+.midia{background:var(--tecla);border-radius:38px;display:grid;overflow:hidden}
+.midia button{border-radius:0}
+.midia button:focus-visible{outline-offset:-5px}
+#nova{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--tecla);border-radius:14px;padding:8px 8px 8px 14px}
+#nova button{min-height:44px;flex:none}
+[role=tablist]{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border-bottom:1px solid var(--linha)}
+[role=tab]{background:none;border-radius:0;color:var(--suave);border-bottom:3px solid transparent}
+[role=tab]:active{background:none}
+[role=tab][aria-selected=true]{color:var(--texto);border-color:var(--texto);font-weight:600}
+[role=tab]:focus-visible{outline-offset:-3px}
+[role=tabpanel]{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px}
+[hidden]{display:none!important}
+.disco{position:relative;width:min(70vw,264px);aspect-ratio:1;margin:auto}
+.aro{width:100%;height:100%;display:grid;grid-template:1fr 1fr/1fr 1fr;gap:3px;transform:rotate(45deg);border-radius:50%;overflow:hidden}
+.aro button{border-radius:0;min-width:0}
+.aro button:focus-visible{outline-offset:-5px}
+.aro svg{transform:rotate(-45deg);width:30px;height:30px}
+.ok{position:absolute;inset:31%;border-radius:50%;background:var(--texto);color:var(--fundo);font-size:20px;font-weight:700;box-shadow:0 0 0 6px var(--fundo)}
+.ok:active,.ok.on{background:#BAC4D6}
+.ok:focus-visible{outline-color:var(--fundo);outline-offset:-7px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.num{font-size:26px;font-weight:600;min-height:58px}
+.cor{min-height:48px;position:relative}
+.cor i{width:30px;height:8px;border-radius:4px;background:var(--c)}
+.base{display:grid;grid-template-columns:76px 1fr 76px;gap:16px}
+.balanca{background:var(--tecla);border-radius:38px;display:grid;grid-template-rows:60px 1fr 60px;overflow:hidden;text-align:center}
+.balanca button{border-radius:0;width:100%}
+.balanca button:focus-visible{outline-offset:-5px}
+.balanca>div{align-self:center;font-size:14px;color:var(--suave)}
+.balanca output{display:block;font-size:26px;line-height:1.2;font-weight:700;color:var(--texto);font-variant-numeric:tabular-nums}
+.meio{display:grid;gap:10px}
+.meio button{padding:0 6px;white-space:nowrap}
+.balanca output.mudo{color:var(--suave);text-decoration:line-through}
+dialog{background:var(--fundo);color:var(--texto);border:1px solid var(--linha);border-radius:20px;padding:24px;width:min(380px,calc(100vw - 32px))}
+dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 8px;font-size:20px;text-wrap:balance}
+dialog p{margin:0 0 16px;color:var(--suave)}
+dialog button{width:100%;margin-top:10px}
+label{display:block;margin:20px 0 6px}
+input{width:100%;min-height:52px;padding:0 14px;background:var(--tecla);border:1px solid #7C88A0;border-radius:14px}
+.forte{background:var(--texto);color:var(--fundo);font-weight:600}
+.forte:active{background:#BAC4D6}
+#erroIp{color:var(--aviso);margin:6px 0 0}
+#capa{position:fixed;inset:0;z-index:9;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;text-align:center;background:radial-gradient(ellipse 60% 55% at left,#1C4F9C,transparent),radial-gradient(ellipse 60% 55% at right,#A8451F,transparent),var(--fundo);animation:capa .35s 1.1s forwards}
+#capa svg{width:200px;height:200px;stroke-width:4}
+#capa b{display:block;font-size:30px;line-height:1.2}
+#capa span{font-size:16px}
+@keyframes capa{to{opacity:0;visibility:hidden}}
+@media(max-height:700px){main{gap:10px;padding-top:8px}.disco{width:180px}.balanca{grid-template-rows:52px 1fr 52px}.num{min-height:50px}}
+@media(prefers-reduced-motion:no-preference){.luz{transition:opacity .4s}}
+</style>
+</head>
+<body>
+<div id="capa" aria-hidden="true">
+  <svg viewBox="20 20 68 68"><path stroke="#4FA3FF" d="M38.5 27.1A31 31 0 0 0 38.5 80.9"/><path stroke="#FF7A45" d="M69.5 27.1A31 31 0 0 1 69.5 80.9"/><circle cx="54" cy="54" r="24" fill="#3D4861" stroke="none"/><path stroke="#171B24" stroke-width="2.5" stroke-linecap="butt" d="m36 36 36 36M72 36 36 72"/><circle cx="54" cy="54" r="12.5" fill="#171B24" stroke="none"/><circle cx="54" cy="54" r="10" fill="#EEF1F6" stroke="none"/></svg>
+  <div><b>Controle da TV</b><span>TV Philips e Fire TV</span></div>
+</div>
+<div class="luz"></div><div class="luz d"></div>
+<main>
+  <header>
+    <button id="tv" aria-haspopup="dialog"><span><b id="nome">Controle da TV</b><span id="estado" role="status">Conectando…</span></span></button>
+    <button id="power" aria-label="Desligar a TV"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0"/></svg></button>
+  </header>
+  <div id="nova" hidden><span id="novaTxt" role="status"></span><button class="forte" id="atualizar">Atualizar</button></div>
+  <div class="aparelho" role="group" aria-label="Aparelho">
+    <button id="mTv" aria-pressed="true">TV Philips</button><button id="mFire" aria-pressed="false">Fire TV</button>
+  </div>
+  <div role="tablist" aria-label="Partes do controle">
+    <button role="tab" id="t1" aria-controls="p1" aria-selected="true">Navegar</button>
+    <button role="tab" data-so="tv" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">Números</button>
+    <button role="tab" data-so="tv" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">Mídia</button>
+    <button role="tab" data-so="fire" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1">Teclado</button>
+    <button role="tab" data-so="fire" id="t5" aria-controls="p5" aria-selected="false" tabindex="-1">Atalhos</button>
+  </div>
+  <section role="tabpanel" id="p1" aria-labelledby="t1">
+    <div class="disco">
+      <div class="aro">
+        <button data-k="CursorUp" data-r aria-label="Para cima"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+        <button data-k="CursorRight" data-r aria-label="Para a direita"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button data-k="CursorLeft" data-r aria-label="Para a esquerda"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+        <button data-k="CursorDown" data-r aria-label="Para baixo"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      </div>
+      <button class="ok" data-k="Confirm">OK</button>
+    </div>
+    <div class="g3">
+      <button data-k="Back">Voltar</button><button data-k="Home">Início</button><button data-k="Options" id="opcoes">Opções</button>
+    </div>
+  </section>
+  <section role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+    <div class="g3" id="numeros"></div>
+  </section>
+  <section role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+    <div class="g4">
+      <button data-k="Rewind" aria-label="Retroceder"><svg viewBox="0 0 24 24"><path d="m11 6-7 6 7 6zM20 6l-7 6 7 6z"/></svg></button>
+      <button data-k="PlayPause" aria-label="Reproduzir ou pausar"><svg viewBox="0 0 24 24"><path d="m4 6 8 6-8 6zM16 6v12M20 6v12"/></svg></button>
+      <button data-k="Stop" aria-label="Parar"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+      <button data-k="FastForward" aria-label="Avançar"><svg viewBox="0 0 24 24"><path d="m4 6 7 6-7 6zM13 6l7 6-7 6z"/></svg></button>
+    </div>
+    <div class="g4">
+      <button class="cor" style="--c:#F0525F" data-k="RedColour" aria-label="Tecla vermelha"><i></i></button>
+      <button class="cor" style="--c:#3DCB74" data-k="GreenColour" aria-label="Tecla verde"><i></i></button>
+      <button class="cor" style="--c:#F2D544" data-k="YellowColour" aria-label="Tecla amarela"><i></i></button>
+      <button class="cor" style="--c:#4FA3FF" data-k="BlueColour" aria-label="Tecla azul"><i></i></button>
+    </div>
+    <div class="g3">
+      <button data-k="Info">Info</button><button data-k="Subtitle">Legenda</button><button data-k="Adjust">Ajustes</button>
+    </div>
+    <button data-k="AmbilightOnOff">Ambilight</button>
+  </section>
+  <section role="tabpanel" id="p4" aria-labelledby="t4" hidden>
+    <label for="texto">Texto para o Fire TV</label>
+    <div class="campo"><input id="texto" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button id="falar" aria-label="Digitar por voz" hidden><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+    <button class="forte" id="pesquisar">Pesquisar no Fire TV</button>
+    <button id="digitar">Digitar no campo aberto</button>
+    <div class="g3" style="grid-template-columns:1fr 1fr"><button id="limpar">Apagar tudo</button><button id="enter">Enter</button></div>
+    <p class="dica" id="dica" role="status">Acentos são trocados por letras simples. Não serve para senhas, porque digita tudo em minúsculas.</p>
+  </section>
+  <section role="tabpanel" id="p5" aria-labelledby="t5" hidden>
+    <h2>Perfis</h2>
+    <div class="g3" id="perfis"></div>
+    <button id="lerPerfis">Buscar perfis na TV</button>
+    <h2>Aplicativos</h2>
+    <div class="apps" id="apps"></div>
+    <button id="espelhar">Espelhar a tela do celular</button>
+    <p class="dica" id="dicaA" role="status"></p>
+  </section>
+  <div class="base">
+    <div class="balanca" role="group" aria-label="Volume">
+      <button data-k="VolumeUp" data-r aria-label="Aumentar volume"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <div><output id="vol">–</output><span id="volTxt">Volume</span></div>
+      <button data-k="VolumeDown" data-r aria-label="Diminuir volume"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    </div>
+    <div class="meio">
+      <button data-k="Mute" id="mudo"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9l4 6M21 9l-4 6"/></svg><span>Tirar som</span></button>
+      <button data-k="Source">Fontes</button>
+      <button data-k="WatchTV" data-so="tv">Ver TV</button>
+      <button id="alexa" data-so="fire" aria-describedby="alexaTxt"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Alexa</button>
+    </div>
+    <div class="midia" data-so="fire" role="group" aria-label="Reprodução">
+      <button data-k="Rewind" aria-label="Retroceder no Fire TV"><svg viewBox="0 0 24 24"><path d="m11 6-7 6 7 6zM20 6l-7 6 7 6z"/></svg></button>
+      <button data-k="PlayPause" aria-label="Reproduzir ou pausar no Fire TV"><svg viewBox="0 0 24 24"><path d="m4 6 8 6-8 6zM16 6v12M20 6v12"/></svg></button>
+      <button data-k="FastForward" aria-label="Avançar no Fire TV"><svg viewBox="0 0 24 24"><path d="m4 6 7 6-7 6zM13 6l7 6-7 6z"/></svg></button>
+    </div>
+    <div class="balanca" data-so="tv" role="group" aria-label="Canal">
+      <button data-k="ChannelStepUp" data-r aria-label="Próximo canal"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+      <div>Canal</div>
+      <button data-k="ChannelStepDown" data-r aria-label="Canal anterior"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+  </div>
+  <p class="dica" id="alexaTxt" role="status" data-so="fire">Segure Alexa, fale e solte.</p>
+</main>
+
+<dialog id="dTv" aria-labelledby="hTv">
+  <h2 id="hTv">Escolher a TV</h2>
+  <p id="msgBusca" role="status">A TV precisa estar ligada e no mesmo Wi-Fi.</p>
+  <div id="achadas"></div>
+  <button id="buscar">Procurar TVs</button>
+  <form id="fIp" novalidate>
+    <label for="ip">Endereço IP da TV</label>
+    <input id="ip" inputmode="decimal" autocomplete="off" aria-describedby="erroIp">
+    <p id="erroIp" role="alert" hidden>Use um IP da rede local, como 192.168.15.49. Ele aparece nos ajustes de rede do aparelho.</p>
+    <button class="forte">Usar este IP</button>
+  </form>
+  <button id="verificar" hidden>Procurar atualização do app</button>
+  <button data-fecha>Fechar</button>
+</dialog>
+<dialog id="dPin" aria-labelledby="hPin">
+  <h2 id="hPin">Conectar a voz da Alexa</h2>
+  <p id="msgPin" role="status"></p>
+  <form id="fPin" novalidate>
+    <label for="pin">Código que está na TV</label>
+    <input id="pin" inputmode="numeric" autocomplete="off" maxlength="6">
+    <button class="forte" id="okPin">Conectar</button>
+  </form>
+  <button data-fecha>Cancelar</button>
+</dialog>
+<dialog id="dOff" aria-labelledby="hOff">
+  <h2 id="hOff">Desligar a TV?</h2>
+  <p>Para ligar de novo, talvez você precise do controle original ou do botão da TV.</p>
+  <button class="forte" id="desligar">Desligar TV</button>
+  <button data-fecha>Cancelar</button>
+</dialog>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const IP_INICIAL = '192.168.15.49';
+let ip = localStorage.getItem('ip') || IP_INICIAL;
+let ipFire = localStorage.getItem('ipFire') || '192.168.15.11';
+let modo = localStorage.getItem('modo') === 'fire' ? 'fire' : 'tv';
+
+/* ---------- transporte: ponte nativa no Android, servidor local no PC ---------- */
+const nativo = window.Android, espera = new Map();
+let seq = 0;
+window.__resposta = (id, status, body) => {
+  const p = espera.get(id); espera.delete(id);
+  if (p) status ? p.ok({ status, body }) : p.no(new Error('sem resposta'));
+};
+const chamarNativo = f => new Promise((ok, no) => { const id = ++seq; espera.set(id, { ok, no }); f(id); });
+async function local(rota, corpo) {
+  const r = await fetch(rota, { method: 'POST', headers: { 'X-Controle': '1' }, body: JSON.stringify(corpo) });
+  if (!r.ok) throw new Error('sem resposta');
+  return r.json();
+}
+async function pedir(method, path, body) {
+  const alvo = ip;
+  const r = nativo ? await chamarNativo(id => nativo.request(id, alvo, method, path, body ? JSON.stringify(body) : ''))
+                   : await local('/api/tv', { ip: alvo, method, path, body });
+  if (r.status !== 200) throw new Error('HTTP ' + r.status);
+  return r.body;
+}
+const ler = async path => JSON.parse(await pedir('GET', path));
+const procurar = async () => nativo ? JSON.parse((await chamarNativo(id => nativo.discover(id, modo))).body) : local('/api/discover', { tipo: modo });
+async function pedirFire(acao, valor = '') {
+  const alvo = ipFire;
+  const r = nativo ? JSON.parse((await chamarNativo(id => nativo.fire(id, alvo, acao, valor))).body) : await local('/api/fire', { ip: alvo, acao, valor });
+  return r;
+}
+async function pedirAlexa(acao, valor = '') {
+  const alvo = ipFire;
+  const r = nativo ? JSON.parse((await chamarNativo(id => nativo.alexa(id, alvo, acao, valor))).body) : await local('/api/alexa', { ip: alvo, acao, valor });
+  return r.status;
+}
+
+/* ---------- estado ---------- */
+let conectada = null, nomeLido = false, nomeTv = 'TV Philips';
+function estado(ok) {
+  if (ok === conectada) return;
+  conectada = ok;
+  mostrarEstado();
+  if (!ok) { $('#vol').textContent = '–'; luz({}); nomeLido = false; }
+}
+// Fire TV: null conectando, 200 conectado, 401 falta autorizar, 0 sem resposta
+let fireEstado = null;
+function mostrarEstado() {
+  const [t, erro] = modo === 'fire'
+    ? fireEstado === null ? ['Conectando. Aceite o aviso na TV com o controle do Fire TV.', false]
+      : fireEstado === 401 ? ['Falta autorizar na TV. Toque para tentar de novo', true]
+      : fireEstado === 0 ? ['Sem resposta. Toque para escolher o Fire TV', true] : ['Conectado', false]
+    : conectada === null ? ['Conectando…', false] : conectada ? ['Conectada', false] : ['Sem resposta. Toque para escolher a TV', true];
+  $('#estado').textContent = t; $('#estado').classList.toggle('erro', erro);
+}
+function media(lado) {
+  const c = Object.values(lado || {});
+  if (!c.length) return 'transparent';
+  const m = k => Math.round(c.reduce((s, x) => s + (Number(x[k]) || 0), 0) / c.length);
+  const [r, g, b] = [m('r'), m('g'), m('b')];
+  return r + g + b < 12 ? 'transparent' : `rgb(${r} ${g} ${b})`;
+}
+function luz(camada) {
+  const s = document.documentElement.style;
+  s.setProperty('--luz-e', media(camada.left)); s.setProperty('--luz-d', media(camada.right));
+}
+async function lerVolume() {
+  const alvo = ip;
+  try {
+    const v = await ler('audio/volume');
+    if (alvo !== ip) return;
+    estado(true);
+    $('#vol').textContent = v.current;
+    // o botão diz o que o toque faz; o estado aparece no volume
+    $('#mudo span').textContent = v.muted ? 'Voltar som' : 'Tirar som';
+    $('#mudo path').setAttribute('d', 'M4 9v6h4l5 4V5L8 9z' + (v.muted ? 'M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11' : 'M17 9l4 6M21 9l-4 6'));
+    $('#volTxt').textContent = v.muted ? 'Sem som' : 'Volume'; $('#vol').classList.toggle('mudo', v.muted);
+  } catch { if (alvo === ip) estado(false); }
+}
+async function ciclo() {
+  if (!document.hidden) {
+    await lerVolume();
+    if (conectada) {
+      try {
+        if (!nomeLido) { nomeTv = (await ler('system')).name || 'TV'; nomeLido = true; if (modo === 'tv') $('#nome').textContent = nomeTv; }
+        luz((await ler('ambilight/processed')).layer1 || {});
+      } catch { luz({}); } // enfeite: a falha de conexão já aparece pelo volume
+    }
+  }
+  setTimeout(ciclo, conectada ? 1200 : 3000);
+}
+
+/* ---------- teclas: uma por vez, na ordem ---------- */
+let fila = Promise.resolve(), pendentes = 0;
+function enfileirar(acao) {
+  pendentes++;
+  fila = fila.then(acao).catch(() => estado(false)).finally(() => pendentes--);
+}
+// A TV responde "Ok" às teclas de volume e às vezes as ignora; definir o valor exato é confiável.
+async function mudarSom(key) {
+  const v = await ler('audio/volume');
+  const passo = { VolumeUp: 1, VolumeDown: -1 }[key];
+  await pedir('POST', 'audio/volume', passo
+    ? { muted: false, current: Math.min(v.max, Math.max(v.min, v.current + passo)) }
+    : { muted: !v.muted, current: v.current });
+  await lerVolume();
+}
+let filaF = Promise.resolve(), pendentesF = 0;
+const fire = async (acao, valor) => (await fireLer(acao, valor)).status;
+function fireLer(acao, valor) {
+  // sem autorização, cada comando abriria outro aviso na TV e derrubaria o anterior
+  if (acao !== 'ping' && (fireEstado === null || fireEstado === 401)) { mostrarEstado(); return Promise.resolve({ status: fireEstado ?? 0 }); }
+  pendentesF++;
+  const r = filaF.then(() => pedirFire(acao, valor)).catch(() => ({ status: 0 })).then(r => {
+    fireEstado = r.status === 409 ? 200 : r.status; mostrarEstado(); return r;
+  }).finally(() => pendentesF--);
+  filaF = r;
+  return r;
+}
+const DO_FIRE = new Set(['CursorUp', 'CursorDown', 'CursorLeft', 'CursorRight', 'Confirm', 'Back', 'Home', 'Options', 'PlayPause', 'Rewind', 'FastForward']);
+const ocupada = key => modo === 'fire' && DO_FIRE.has(key) ? pendentesF : pendentes;
+function tecla(key) {
+  if (modo === 'fire' && DO_FIRE.has(key)) { fire('key', key); return; }
+  enfileirar(() => /^(Volume|Mute)/.test(key) ? mudarSom(key) : pedir('POST', 'input/key', { key }));
+}
+$('#numeros').innerHTML = [1,2,3,4,5,6,7,8,9].map(n => `<button class="num" data-k="Digit${n}">${n}</button>`).join('')
+  + '<button data-k="Teletext">Texto</button><button class="num" data-k="Digit0">0</button><button data-k="Previous">Anterior</button>';
+
+document.querySelectorAll('[data-k]').forEach(b => {
+  let t;
+  const parar = () => { clearTimeout(t); clearInterval(t); b.classList.remove('on'); };
+  b.addEventListener('click', e => {
+    if (e.detail && b.hasAttribute('data-r')) return; // toque já tratado no pointerdown
+    nativo?.haptic(); tecla(b.dataset.k);
+  });
+  if (!b.hasAttribute('data-r')) return;
+  b.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    b.setPointerCapture(e.pointerId); b.classList.add('on'); nativo?.haptic(); tecla(b.dataset.k);
+    t = setTimeout(() => { t = setInterval(() => { if (!ocupada(b.dataset.k)) tecla(b.dataset.k); }, 140); }, 420);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => b.addEventListener(n, parar));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+});
+
+/* ---------- abas ---------- */
+const abas = [...document.querySelectorAll('[role=tab]')];
+function abrir(a) {
+  abas.forEach(x => { const s = x === a; x.setAttribute('aria-selected', s); x.tabIndex = s ? 0 : -1; $('#' + x.getAttribute('aria-controls')).hidden = !s; });
+}
+abas.forEach(a => {
+  a.addEventListener('click', () => abrir(a));
+  a.addEventListener('keydown', e => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return;
+    const v = abas.filter(x => x.offsetParent), n = v[(v.indexOf(a) + d + v.length) % v.length]; abrir(n); n.focus();
+  });
+});
+
+/* ---------- aparelho: TV Philips ou Fire TV ---------- */
+function trocar(m) {
+  modo = m; localStorage.setItem('modo', m);
+  const f = m === 'fire';
+  document.body.classList.toggle('fire', f);
+  $('#mTv').setAttribute('aria-pressed', !f); $('#mFire').setAttribute('aria-pressed', f);
+  $('#nome').textContent = f ? 'Fire TV' : nomeTv; $('#opcoes').textContent = f ? 'Menu' : 'Opções';
+  abrir(abas[0]); mostrarEstado();
+  if (f) pedirAlexa('estado').catch(() => {}); // só acorda o canal de voz; o botão trata as falhas
+  if (f && fireEstado !== 200 && !pendentesF) { fireEstado = null; mostrarEstado(); fire('ping'); }
+}
+$('#mTv').addEventListener('click', () => trocar('tv'));
+$('#mFire').addEventListener('click', () => trocar('fire'));
+
+/* ---------- teclado do Fire TV ---------- */
+const DICA = $('#dica').textContent;
+const dica = (t, erro) => { $('#dica').textContent = t; $('#dica').classList.toggle('erro', !!erro); };
+/* fala:inicio */
+// "Alexa, abrir Netflix" vira "Netflix"
+function oQueBuscar(fala) {
+  const t = fala.trim().replace(/^alexa[\s,]+/i, '');
+  const r = t.replace(/^(?:quero |por favor,? )?(?:abrir|abra|abre|pesquisar|pesquise|pesquisa|procurar|procure|procura|buscar|busque|busca|assistir|assista|tocar|toque|toca)\s+(?:(?:por|o|a|os|as)\s+)?/i, '');
+  return r || t;
+}
+/* fala:fim */
+async function enviarTexto(buscar) {
+  const t = $('#texto').value.trim(), b = ['#pesquisar', '#digitar', '#limpar', '#enter'].map($);
+  if (!t) { dica('Escreva algo primeiro.', true); $('#texto').focus(); return; }
+  b.forEach(x => x.disabled = true); dica(buscar ? 'Abrindo a busca do Fire TV…' : 'Digitando…');
+  try {
+    if (buscar) {
+      const s = await fire('search');
+      if (s !== 200) return dica(s === 409 ? 'A busca não abriu. Abra um campo na TV e use “Digitar no campo aberto”.' : 'O Fire TV não respondeu.', true);
+      dica('Digitando…');
+    }
+    const s = await fire('text', t);
+    s === 200 ? dica('Texto enviado. Use as setas em Navegar para escolher.') : dica('O texto não foi enviado. Use letras, números e espaço.', true);
+  } finally { b.forEach(x => x.disabled = false); }
+}
+if (nativo) {
+  $('#falar').hidden = false;
+  $('#falar').addEventListener('click', async () => {
+    $('#falar').disabled = true;
+    try {
+      const r = await chamarNativo(id => nativo.falar(id));
+      // só preenche o campo: a pessoa confere e escolhe pesquisar ou digitar
+      if (r.status === 200 && r.body.trim()) { $('#texto').value = oQueBuscar(r.body).slice(0, 100); dica('Confira o texto e toque em Pesquisar ou Digitar.'); }
+    } catch { dica('Este celular não tem reconhecimento de voz. Use o microfone do teclado.', true); }
+    finally { $('#falar').disabled = false; }
+  });
+}
+$('#pesquisar').addEventListener('click', () => enviarTexto(true));
+$('#digitar').addEventListener('click', () => enviarTexto(false));
+$('#texto').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('#pesquisar').disabled) enviarTexto(true); });
+$('#texto').addEventListener('input', () => dica(DICA));
+$('#limpar').addEventListener('click', () => fire('clear'));
+$('#enter').addEventListener('click', () => fire('key', 'Enter'));
+/* ---------- voz da Alexa: segurar, falar e soltar, como no controle da Amazon ---------- */
+const FALE = $('#alexaTxt').textContent;
+const avisoAlexa = (t, erro) => { $('#alexaTxt').textContent = t; $('#alexaTxt').classList.toggle('erro', !!erro); };
+// No PC o microfone é o do navegador; no celular, a parte nativa grava
+let micPc = null;
+async function abrirMic() {
+  const fluxo = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  const ctx = new AudioContext({ sampleRate: 16000 }), fonte = ctx.createMediaStreamSource(fluxo), no = ctx.createScriptProcessor(2048, 1, 1);
+  const mic = { ligado: false, envio: Promise.resolve(), fechar() { no.disconnect(); fluxo.getTracks().forEach(x => x.stop()); ctx.close(); } };
+  no.onaudioprocess = e => {
+    if (!mic.ligado) return;
+    const f = e.inputBuffer.getChannelData(0), b = new DataView(new ArrayBuffer(f.length * 2));
+    f.forEach((x, i) => b.setInt16(i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+    const txt = btoa(String.fromCharCode(...new Uint8Array(b.buffer)));
+    mic.envio = mic.envio.then(() => pedirAlexa('audio', txt)).catch(() => {});
+  };
+  fonte.connect(no); no.connect(ctx.destination);
+  return mic;
+}
+{
+  const b = $('#alexa'); let baixa = false, vez = 0, limite;
+  async function apertar() {
+    if (baixa) return;
+    baixa = true; const n = ++vez; b.classList.add('on'); nativo?.haptic(); avisoAlexa('Conectando…');
+    try {
+      if (!nativo) { try { micPc = await abrirMic(); } catch { baixa = false; b.classList.remove('on'); return avisoAlexa('Permita o microfone e tente de novo.', true); } }
+      if (!baixa || n !== vez) { micPc?.fechar(); micPc = null; return; } // soltou enquanto o microfone abria
+      const s = await pedirAlexa('inicio');
+      if (s === 200 && baixa && n === vez) {
+        if (micPc) micPc.ligado = true;
+        nativo?.haptic(); avisoAlexa('Fale agora. Solte quando terminar.');
+        limite = setTimeout(soltar, 20000);
+        return;
+      }
+      if (s === 200) return; // soltou antes de conectar: soltar() já pediu o fim
+      baixa = false; b.classList.remove('on'); micPc?.fechar(); micPc = null;
+      if (s === 401) parear(); else if (s === 403) avisoAlexa('Permita o microfone e segure de novo.', true); else avisoAlexa('A Alexa não respondeu. Tente de novo.', true);
+    } catch { baixa = false; b.classList.remove('on'); micPc?.fechar(); micPc = null; avisoAlexa('A Alexa não respondeu. Tente de novo.', true); }
+  }
+  async function soltar() {
+    if (!baixa) return;
+    baixa = false; clearTimeout(limite); b.classList.remove('on');
+    const falou = $('#alexaTxt').textContent.startsWith('Fale'), mic = micPc; micPc = null;
+    avisoAlexa(falou ? 'Veja a resposta na TV.' : 'Segure até aparecer “Fale agora”.');
+    if (mic) { mic.ligado = false; await mic.envio; mic.fechar(); }
+    await pedirAlexa('fim').catch(() => {});
+  }
+  b.addEventListener('pointerdown', e => { if (!e.button) { b.setPointerCapture(e.pointerId); apertar(); } });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => b.addEventListener(n, soltar));
+  b.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); apertar(); } });
+  b.addEventListener('keyup', soltar); b.addEventListener('blur', soltar);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+async function parear() {
+  avisoAlexa(FALE); $('#pin').value = ''; $('#msgPin').textContent = 'Pedindo o código…'; $('#dPin').showModal();
+  try { $('#msgPin').textContent = await pedirAlexa('pin') === 200 ? 'Digite o código que apareceu na TV. É só na primeira vez.' : 'O Fire TV não mostrou o código. Cancele e tente de novo.'; }
+  catch { $('#msgPin').textContent = 'O Fire TV não respondeu. Cancele e tente de novo.'; }
+  $('#pin').focus();
+}
+$('#fPin').addEventListener('submit', async e => {
+  e.preventDefault(); const v = $('#pin').value.trim();
+  if (!/^\d{4,6}$/.test(v)) { $('#msgPin').textContent = 'Digite só os números que estão na TV.'; $('#pin').focus(); return; }
+  $('#okPin').disabled = true;
+  const s = await pedirAlexa('parear', v).catch(() => 0);
+  $('#okPin').disabled = false;
+  if (s === 200) { $('#dPin').close(); avisoAlexa('Alexa conectada. Segure o botão e fale.'); }
+  else { $('#msgPin').textContent = s === 403 ? 'Código errado. Confira na TV e digite de novo.' : 'O Fire TV não respondeu. Tente de novo.'; $('#pin').select(); }
+});
+
+/* ---------- atalhos: perfis, aplicativos e espelhamento ---------- */
+const dicaA = (t, erro) => { $('#dicaA').textContent = t; $('#dicaA').classList.toggle('erro', !!erro); };
+/* atalhos:inicio */
+const NOMES = { 'com.netflix.ninja': 'Netflix', 'com.amazon.firetv.youtube': 'YouTube', 'com.amazon.firebat': 'Prime Video', 'com.disney.disneyplus': 'Disney+', 'com.hbo.hbonow': 'HBO Max',
+  'com.globo.globotv': 'Globoplay', 'com.crunchyroll.crunchyroid': 'Crunchyroll', 'com.spotify.tv.android': 'Spotify', 'com.amazon.bueller.music': 'Amazon Music', 'com.cbs.ca': 'Paramount+',
+  'tv.pluto.android': 'Pluto TV', 'tv.twitch.android.viewer': 'Twitch', 'br.com.band.guiatv': 'Bandplay', 'com.esaba.downloader': 'Downloader', 'com.amazon.cloud9': 'Silk', 'com.amazon.venezia': 'Appstore',
+  'com.instantbits.cast.receiver': 'Web Video Cast', 'com.amazon.shoptv.firetv.client': 'Amazon Shopping', 'com.amazon.spiderpork': 'Fire TV Channels', 'com.amazon.firetv.troubleshooting': 'Ajuda do Fire TV' };
+// saída de _a: aplicativos de TV, os demais e a lista dos instalados pela pessoa
+function lerApps(txt) {
+  const partes = { LEANBACK_LAUNCHER: [], LAUNCHER: [], 3: [] }; let p;
+  for (const l of txt.split('\n').map(x => x.trim()).filter(Boolean)) l[0] === '#' ? p = partes[l.slice(1)] : p?.push(l);
+  const instalados = new Set(partes[3].map(x => x.replace('package:', ''))), vistos = new Map();
+  const por = c => { const k = c.split('/')[0]; if (!vistos.has(k)) vistos.set(k, c); };
+  partes.LEANBACK_LAUNCHER.forEach(por); partes.LAUNCHER.filter(c => instalados.has(c.split('/')[0]) || NOMES[c.split('/')[0]]).forEach(por);
+  const nome = k => { if (NOMES[k]) return NOMES[k]; const u = k.split('.').filter(x => !/^(com|br|tv|net|org|app|apps|android|comm|firetv)$/.test(x)).pop() ?? k; return u[0].toUpperCase() + u.slice(1); };
+  return [...vistos].map(([k, c]) => ({ nome: nome(k), abrir: c })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+// saída de _l: "A" + descrição do atual, "P" + nome; o nome vai cru de volta para o Fire TV conferir
+function lerPerfis(txt) {
+  const l = txt.split('\n').map(x => x.replace('\r', '')), a = l.find(x => x[0] === 'A')?.slice(1) ?? '';
+  const nomes = l.filter(x => x[0] === 'P').map(x => x.slice(1)).filter(Boolean);
+  return { nomes, atual: nomes.find(n => a.startsWith(n + ',')) ?? '' };
+}
+/* atalhos:fim */
+const semXml = t => { const e = document.createElement('textarea'); e.innerHTML = t; return e.value; };
+let perfis = { nomes: [], atual: '' }, appsDe = '';
+try { perfis = JSON.parse(localStorage.getItem('perfis ' + ipFire)) ?? perfis; } catch { /* guardado inválido: busca de novo */ }
+function ocupar(sim) { $('#p5').querySelectorAll('button').forEach(b => b.disabled = sim); }
+function mostrarPerfis() {
+  $('#perfis').replaceChildren(...perfis.nomes.map(n => {
+    const b = document.createElement('button'); b.textContent = semXml(n); b.setAttribute('aria-current', n === perfis.atual);
+    b.addEventListener('click', async () => {
+      nativo?.haptic(); ocupar(true); dicaA(`Trocando para ${semXml(n)}. Leva uns 20 segundos…`);
+      const s = await fire('profile', n);
+      if (s === 200) { perfis.atual = n; guardarPerfis(); }
+      mostrarPerfis(); ocupar(false);
+      s === 200 ? dicaA(`Perfil ${semXml(n)} aberto.`) : dicaA(s === 409 ? 'A troca não terminou. Veja se a TV pede um PIN ou busque os perfis de novo.' : 'O Fire TV não respondeu.', true);
+    });
+    return b;
+  }));
+  $('#lerPerfis').textContent = perfis.nomes.length ? 'Atualizar perfis' : 'Buscar perfis na TV';
+}
+const guardarPerfis = () => localStorage.setItem('perfis ' + ipFire, JSON.stringify(perfis));
+$('#lerPerfis').addEventListener('click', async () => {
+  ocupar(true); dicaA('Abrindo os perfis na TV. Leva uns 15 segundos…');
+  const r = await fireLer('profiles'), l = r.status === 200 ? lerPerfis(r.body) : null;
+  if (l?.nomes.length) { perfis = l; guardarPerfis(); dicaA('Toque em um perfil para entrar nele.'); } else dicaA('Não consegui abrir os perfis. Aperte Início e tente de novo.', true);
+  mostrarPerfis(); ocupar(false);
+});
+async function mostrarApps() {
+  if (appsDe === ipFire || fireEstado !== 200) return;
+  const alvo = ipFire, r = await fireLer('apps');
+  if (r.status !== 200) return dicaA('Não consegui ler os aplicativos.', true);
+  appsDe = alvo;
+  $('#apps').replaceChildren(...lerApps(r.body).map(a => {
+    const b = document.createElement('button'); b.textContent = a.nome;
+    b.addEventListener('click', async () => { nativo?.haptic(); dicaA(`Abrindo ${a.nome}…`); const s = await fire('open', a.abrir); s === 200 ? dicaA(`${a.nome} aberto.`) : dicaA(`${a.nome} não abriu.`, true); });
+    return b;
+  }));
+}
+$('#t5').addEventListener('click', () => { mostrarPerfis(); mostrarApps(); });
+// Espelhando, o Stick sai do Wi-Fi: para encerrar, a TV Philips repassa Voltar e OK pelo cabo HDMI
+let espelhando = false;
+function modoEspelho(sim) { espelhando = sim; $('#espelhar').textContent = sim ? 'Encerrar espelhamento' : 'Espelhar a tela do celular'; }
+async function encerrarEspelho() {
+  ocupar(true); dicaA('Encerrando…');
+  try {
+    await pedir('POST', 'input/key', { key: 'Back' }); await new Promise(r => setTimeout(r, 2000));
+    await pedir('POST', 'input/key', { key: 'Confirm' }); await new Promise(r => setTimeout(r, 7000));
+    const s = await fire('ping');
+    if (s === 200) { modoEspelho(false); dicaA('Espelhamento encerrado.'); } else dicaA('Ainda não encerrou. Tente de novo ou use Voltar no controle do Fire TV.', true);
+  } catch { dicaA('A TV não respondeu. Use Voltar no controle do Fire TV.', true); }
+  ocupar(false);
+}
+$('#espelhar').addEventListener('click', async () => {
+  if (espelhando) return encerrarEspelho();
+  ocupar(true); dicaA('Abrindo o espelhamento na TV…');
+  const s = await fire('mirror'); ocupar(false);
+  if (s !== 200) return dicaA('O espelhamento não abriu. Na TV, segure Início e escolha Espelhamento.', true);
+  modoEspelho(true);
+  if (!nativo) return dicaA('Na TV está pronto. Neste PC, aperte Windows + K e escolha o Fire TV.');
+  try { await chamarNativo(id => nativo.espelhar(id)); dicaA('Escolha o Fire TV na lista do celular.'); }
+  catch { dicaA('Na TV está pronto. No celular, abra Transmitir ou Smart View e escolha o Fire TV.', true); }
+});
+
+/* ---------- diálogos ---------- */
+document.querySelectorAll('[data-fecha]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+$('#power').addEventListener('click', () => $('#dOff').showModal());
+$('#desligar').addEventListener('click', () => { $('#dOff').close(); tecla('Standby'); });
+$('#tv').addEventListener('click', () => {
+  const f = modo === 'fire';
+  if (f && fireEstado === 401) { fireEstado = null; mostrarEstado(); fire('ping'); return; }
+  $('#hTv').textContent = f ? 'Escolher o Fire TV' : 'Escolher a TV'; $('#buscar').textContent = f ? 'Procurar Fire TVs' : 'Procurar TVs';
+  $('label[for=ip]').textContent = f ? 'Endereço IP do Fire TV' : 'Endereço IP da TV'; $('#achadas').replaceChildren();
+  $('#msgBusca').textContent = f ? 'Ele precisa estar ligado, no mesmo Wi-Fi e com a Depuração ADB ativada.' : 'A TV precisa estar ligada e no mesmo Wi-Fi.';
+  $('#ip').value = f ? ipFire : ip; $('#erroIp').hidden = true; $('#dTv').showModal(); });
+function usar(novo) {
+  if (modo === 'fire') { ipFire = novo; localStorage.setItem('ipFire', novo); fireEstado = null; perfis = { nomes: [], atual: '' }; $('#apps').replaceChildren(); mostrarEstado(); $('#dTv').close(); fire('ping'); return; }
+  ip = novo; localStorage.setItem('ip', ip); conectada = null; nomeLido = false;
+  mostrarEstado(); $('#dTv').close(); lerVolume();
+}
+const local4 = s => { const p = s.split('.'); if (p.length !== 4 || p.some(x => !/^\d{1,3}$/.test(x) || +x > 255)) return false;
+  return +p[0] === 10 || (+p[0] === 192 && +p[1] === 168) || (+p[0] === 172 && +p[1] >= 16 && +p[1] <= 31); };
+$('#fIp').addEventListener('submit', e => {
+  e.preventDefault(); const v = $('#ip').value.trim(), ok = local4(v);
+  $('#erroIp').hidden = ok; $('#ip').setAttribute('aria-invalid', !ok);
+  ok ? usar(v) : $('#ip').focus();
+});
+$('#buscar').addEventListener('click', async () => {
+  const b = $('#buscar'), m = $('#msgBusca'); b.disabled = true; $('#achadas').replaceChildren(); m.textContent = 'Procurando na rede…';
+  try {
+    const l = await procurar();
+    m.textContent = l.length ? 'Toque no aparelho que você quer controlar.' : 'Nada respondeu. Confira se o aparelho está ligado e no mesmo Wi-Fi.';
+    l.forEach(x => { const n = document.createElement('button'); n.textContent = `${x.name} (${x.ip})`; n.onclick = () => usar(x.ip); $('#achadas').append(n); });
+  } catch { m.textContent = 'A busca falhou. Confira o Wi-Fi e tente de novo.'; }
+  b.disabled = false;
+});
+/* ---------- atualização do app pelo GitHub (só no Android) ---------- */
+/* versao:inicio */
+function versaoNova(rel, atual) {
+  const tag = /^v(\d+(?:\.\d+)*)$/.exec(rel?.tag_name ?? '')?.[1], apk = rel?.assets?.find(a => a.name === 'controle-tv.apk');
+  if (!tag || !apk) return null;
+  const a = tag.split('.').map(Number), b = atual.split('.').map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] || 0) - (b[i] || 0);
+    if (d) return d > 0 ? { versao: tag, url: apk.browser_download_url } : null;
+  }
+  return null;
+}
+/* versao:fim */
+let urlNova = '';
+async function verificarVersao() {
+  const r = await chamarNativo(id => nativo.release(id));
+  if (r.status === 404) return null;
+  if (r.status !== 200) throw new Error('HTTP ' + r.status);
+  const n = versaoNova(JSON.parse(r.body), nativo.versao());
+  if (n) { urlNova = n.url; $('#novaTxt').textContent = `Versão ${n.versao} disponível`; $('#nova').hidden = false; }
+  return n;
+}
+if (nativo?.atualizavel()) {
+  $('#verificar').hidden = false;
+  $('#verificar').addEventListener('click', async () => {
+    const b = $('#verificar'); b.disabled = true; $('#msgBusca').textContent = 'Procurando atualização…';
+    try {
+      const n = await verificarVersao();
+      if (n) $('#dTv').close(); else $('#msgBusca').textContent = `O app já está atualizado (versão ${nativo.versao()}).`;
+    } catch { $('#msgBusca').textContent = 'Não consegui falar com o GitHub. Confira a internet e tente de novo.'; }
+    b.disabled = false;
+  });
+  $('#atualizar').addEventListener('click', async () => {
+    const b = $('#atualizar'); b.disabled = true; $('#novaTxt').textContent = 'Baixando…';
+    try { await chamarNativo(id => nativo.atualizar(id, urlNova)); $('#novaTxt').textContent = 'Confirme a instalação na tela do Android'; }
+    catch { $('#novaTxt').textContent = 'O download falhou. Tente de novo.'; }
+    b.disabled = false;
+  });
+  verificarVersao().catch(() => {}); // sem internet ao abrir: o controle funciona igual
+}
+
+trocar(modo);
+ciclo();
+</script>
+</body>
+</html>

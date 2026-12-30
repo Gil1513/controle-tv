@@ -1,0 +1,115 @@
+// Controla o Fire TV pelo adb, com uma única sessão de shell aberta para as teclas responderem rápido.
+import { spawn, execFile } from 'node:child_process';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const ADB = process.env.ANDROID_HOME ? join(process.env.ANDROID_HOME, 'platform-tools', 'adb') : 'adb';
+
+// nome: [código do controle físico, código Android usado se o controle não estiver pareado]
+const TECLAS = new Map(Object.entries({
+  CursorUp: [103, 19], CursorDown: [108, 20], CursorLeft: [105, 21], CursorRight: [106, 22], Confirm: [96, 23],
+  Back: [158, 4], Home: [172, 3], Options: [139, 82], PlayPause: [164, 85], Rewind: [168, 89], FastForward: [208, 90],
+  Delete: [0, 67], Enter: [0, 66],
+}));
+const SINAIS = { ' ': 'SPACE', '.': 'PERIOD', ',': 'COMMA', '-': 'MINUS', '@': 'AT', '/': 'SLASH' };
+
+// "input" do Android leva 2 s por tecla; escrever no controle físico leva 0,1 s
+// nomes com _ porque o shell do Android reserva atalhos de uma letra, como "r"
+export const INICIO = [
+  "_r(){ E=$(getevent -pl 2>/dev/null </dev/null | grep -B1 'Amazon Fire TV Remote' | head -1 | sed 's/.*: //'); }",
+  '_s(){ sendevent $E 1 $1 $2; sendevent $E 0 0 0; }',
+  '_d(){ [ -c "$E" ] || _r; [ -c "$E" ] && _s $1 1; }',
+  '_u(){ [ -c "$E" ] && _s $1 0; }',
+  '_k(){ [ -c "$E" ] || _r; if [ $1 != 0 ] && [ -c "$E" ]; then _s $1 1; _s $1 0; else input keyevent $2 </dev/null; fi; }',
+  '_f(){ dumpsys window </dev/null | grep mCurrentFocus | grep -q TextSearch; }',
+  // apaga até 40 letras
+  "_c(){ { printf '%s\\n' 'type= raw events' 'count= 1' 'speed= 1.0' 'start data >>'; for i in 1 2 3 4 5 6 7 8 9 10; do printf '%s\\n' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)'; done; } > /data/local/tmp/ctv.txt; monkey -f /data/local/tmp/ctv.txt 1 >/dev/null 2>&1 </dev/null; rm -f /data/local/tmp/ctv.txt; }",
+  // abre a busca da tela inicial e só devolve sucesso se ela abriu mesmo
+  '_b(){ _f && { _c; return 0; }; _k 172 3; sleep 2; _k 105 21; sleep 2; _k 108 20; sleep 1; _k 96 23; sleep 2; _f; }',
+  // perfis: _t lê a tela, _n nomes, _h nome em foco, _p abre o seletor, _l lista, _e escolhe; _a lista aplicativos, _o abre um
+  "_t(){ uiautomator dump /data/local/tmp/ctv.xml >/dev/null 2>&1 </dev/null; tr '>' '\\n' </data/local/tmp/ctv.xml 2>/dev/null; rm -f /data/local/tmp/ctv.xml; }",
+  "_n(){ printf '%s\\n' \"$T\" | grep 'id/profile_name\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/\\1/'; }",
+  "_h(){ printf '%s\\n' \"$T\" | grep 'id/profile_name\"' | grep 'selected=\"true\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/\\1/' | head -1; }",
+  "_p(){ T=$(_t); [ -n \"$(_h)\" ] && return 0; _k 172 3; sleep 2; for i in 1 2 3; do _k 105 21; sleep 0.4; done; sleep 0.6; for i in 1 2 3 4 5 6; do T=$(_t); [ -n \"$(_h)\" ] && return 0; if printf '%s\\n' \"$T\" | grep 'focused=\"true\"' | grep -q 'id/profile_icon\"'; then if [ -n \"$(_n)\" ]; then _k 108 20; else _k 96 23; sleep 1; fi; else _k 105 21; fi; sleep 1; done; return 1; }",
+  "_l(){ _p || return 1; printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | sed 's/.* content-desc=\"\\([^\"]*\\)\".*/A\\1/'; printf '%s\\n' \"$T\" | grep -E 'id/(avatar|profile_name)\"' | grep -A1 'id/avatar\"' | grep 'id/profile_name\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/P\\1/'; }",
+  "_e(){ _p || return 1; a=$(_n | grep -nxF -- \"$1\" | head -1 | cut -d: -f1); b=$(_n | grep -nxF -- \"$(_h)\" | head -1 | cut -d: -f1); [ -n \"$a\" ] && [ -n \"$b\" ] || return 1; while [ $b -lt $a ]; do _k 106 22; b=$((b+1)); sleep 0.4; done; while [ $b -gt $a ]; do _k 105 21; b=$((b-1)); sleep 0.4; done; sleep 0.5; T=$(_t); [ \"$(_h)\" = \"$1\" ] || return 1; _k 96 23; sleep 4; T=$(_t); printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | grep -qF \"content-desc=\\\"$1,\"; }",
+  "_a(){ for c in LEANBACK_LAUNCHER LAUNCHER; do echo \"#$c\"; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.$c </dev/null | grep /; done; echo '#3'; pm list packages -3 </dev/null; }",
+  "_o(){ ! am start -a android.intent.action.MAIN -n \"$1\" </dev/null 2>&1 | grep -q Error; }",
+  // segura Início e escolhe Espelhamento no menu rápido
+  "_m(){ _k 172 3; sleep 1; _d 172 || return 1; sleep 1.3; _u 172; sleep 1.5; for i in 1 2 3; do _k 106 22; sleep 0.4; done; for i in 1 2 3; do sleep 0.4; T=$(_t); printf '%s\\n' \"$T\" | grep -q 'id/hud_' || return 1; if printf '%s\\n' \"$T\" | grep 'focused=\"true\"' | grep -q 'id/hud_mirroring'; then _k 96 23; return 0; fi; _k 106 22; done; return 1; }",
+  '_r',
+].join('\n');
+
+// nome vindo da própria tela do Fire TV; entre aspas simples o shell não interpreta nada
+const aspas = s => `'${s.replaceAll("'", "'\\''")}'`;
+
+export function comando(acao, valor) {
+  if (acao === 'profiles') return '_l';
+  if (acao === 'profile') return typeof valor === 'string' && /^[^\p{Cc}]{1,80}$/u.test(valor) ? `_e ${aspas(valor)}` : null;
+  if (acao === 'apps') return '_a';
+  if (acao === 'open') return /^[A-Za-z][\w.]{0,150}\/[\w.$]{1,150}$/.test(valor) ? `_o '${valor}'` : null;
+  if (acao === 'key') { const t = TECLAS.get(valor); return t ? `_k ${t[0]} ${t[1]}` : null; }
+  if (acao === 'mirror') return '_m';
+  if (acao === 'search') return '_b';
+  if (acao === 'clear') return '_c';
+  if (acao === 'ping') return 'true';
+  if (acao !== 'text') return null;
+  const nomes = [...String(valor).normalize('NFD').toLowerCase()].slice(0, 200)
+    .map(c => SINAIS[c] ?? (/^[a-z0-9]$/.test(c) ? c.toUpperCase() : null)).filter(Boolean).slice(0, 100);
+  if (!nomes.length) return null;
+  // o monkey digita com pausa entre as letras; "input text" perde letras na busca do Fire TV
+  const linhas = nomes.map(n => `'DispatchPress(KEYCODE_${n})' 'UserWait(80)'`).join(' ');
+  return `printf '%s\\n' 'type= raw events' 'count= 1' 'speed= 1.0' 'start data >>' ${linhas} > /data/local/tmp/ctv.txt; `
+    + 'monkey -f /data/local/tmp/ctv.txt 1 >/dev/null 2>&1 </dev/null; rm -f /data/local/tmp/ctv.txt';
+}
+
+let sessao = null; // { alvo, proc }
+let fila = Promise.resolve();
+
+async function abrir(ip) {
+  const alvo = `${ip}:5555`;
+  if (sessao?.alvo === alvo && sessao.proc.exitCode === null) return sessao;
+  sessao?.proc.kill();
+  sessao = null;
+  const estadoAdb = async () => (await run(ADB, ['devices'], { timeout: 8000 })).stdout.split('\n').find(l => l.startsWith(alvo))?.trim().split(/\s+/)[1];
+  if (await estadoAdb() !== 'device') {
+    await run(ADB, ['disconnect', alvo], { timeout: 8000 }).catch(() => {}); // não havia conexão: tudo bem
+    await run(ADB, ['connect', alvo], { timeout: 8000 });
+    const e = await estadoAdb();
+    if (e === 'unauthorized') return { status: 401 };
+    if (e !== 'device') return { status: 0 };
+  }
+  const proc = spawn(ADB, ['-s', alvo, 'shell', '-T', 'sh'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  proc.on('error', () => {}); proc.stdin.on('error', () => {}); // a falha aparece em executar()
+  proc.stdout.setEncoding('utf8');
+  sessao = { alvo, proc };
+  await executar(INICIO);
+  return sessao;
+}
+function executar(cmd, ms = 45000) {
+  const { proc } = sessao;
+  return new Promise((ok, no) => {
+    let saida = '';
+    const fim = (f, v) => { clearTimeout(t); proc.stdout.off('data', ler); proc.off('exit', caiu); f(v); };
+    const ler = d => { saida += d; const m = /__fim(\d+)\r?\n/.exec(saida); if (m) fim(ok, { codigo: Number(m[1]), corpo: saida.slice(0, m.index) }); };
+    const caiu = () => fim(no, new Error('conexão encerrada'));
+    const t = setTimeout(() => { proc.kill(); fim(no, new Error('tempo esgotado')); }, ms);
+    proc.stdout.on('data', ler); proc.on('exit', caiu);
+    proc.stdin.write(`${cmd}\necho __fim$?\n`);
+  });
+}
+// status: 200 ok, 401 falta autorizar na TV, 409 a tela esperada não abriu, 0 sem resposta
+export function fire(ip, cmd) {
+  const r = fila.then(async () => {
+    try {
+      const s = await abrir(ip);
+      if (s.status !== undefined) return { status: s.status };
+      const { codigo, corpo } = await executar(cmd);
+      if (cmd === '_m' && codigo === 0) { sessao.proc.kill(); sessao = null; } // o Stick sai do Wi-Fi enquanto espelha
+      return { status: codigo === 0 || !/^_[bleom]\b/.test(cmd) ? 200 : 409, body: corpo };
+    } catch { sessao?.proc.kill(); sessao = null; return { status: 0 }; }
+  });
+  fila = r;
+  return r;
+}

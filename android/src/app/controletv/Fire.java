@@ -1,0 +1,250 @@
+package app.controletv;
+
+import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.security.interfaces.RSAPrivateKey;
+import java.text.Normalizer;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Fala o protocolo ADB com o Fire TV, com uma única sessão de shell aberta. Sem dependência do Android, para ser testável no PC. */
+final class Fire implements Closeable {
+    static final int OK = 200, SEM_AUTORIZACAO = 401, TELA_ERRADA = 409, SEM_RESPOSTA = 0;
+
+    private static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f, OKAY = 0x59414b4f, WRTE = 0x45545257, CLSE = 0x45534c43;
+    private static final int LIMITE = 4096;
+    private static final byte[] SHA1 = {0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14};
+    private static final BigInteger EXPOENTE = BigInteger.valueOf(65537);
+    private static final Pattern FIM = Pattern.compile("__fim(\\d+)\n");
+
+    // nome: {código do controle físico, código Android usado se o controle não estiver pareado}
+    private static final Map<String, int[]> TECLAS = new HashMap<>();
+    static {
+        Object[][] t = {{"CursorUp", 103, 19}, {"CursorDown", 108, 20}, {"CursorLeft", 105, 21}, {"CursorRight", 106, 22}, {"Confirm", 96, 23},
+            {"Back", 158, 4}, {"Home", 172, 3}, {"Options", 139, 82}, {"PlayPause", 164, 85}, {"Rewind", 168, 89}, {"FastForward", 208, 90},
+            {"Delete", 0, 67}, {"Enter", 0, 66}};
+        for (Object[] x : t) TECLAS.put((String) x[0], new int[] {(Integer) x[1], (Integer) x[2]});
+    }
+
+    // Mesmas funções de pc/fire.mjs
+    private static final String INICIO = String.join("\n",
+        "_r(){ E=$(getevent -pl 2>/dev/null </dev/null | grep -B1 'Amazon Fire TV Remote' | head -1 | sed 's/.*: //'); }",
+        "_s(){ sendevent $E 1 $1 $2; sendevent $E 0 0 0; }",
+        "_d(){ [ -c \"$E\" ] || _r; [ -c \"$E\" ] && _s $1 1; }",
+        "_u(){ [ -c \"$E\" ] && _s $1 0; }",
+        "_k(){ [ -c \"$E\" ] || _r; if [ $1 != 0 ] && [ -c \"$E\" ]; then _s $1 1; _s $1 0; else input keyevent $2 </dev/null; fi; }",
+        "_f(){ dumpsys window </dev/null | grep mCurrentFocus | grep -q TextSearch; }",
+        "_c(){ { printf '%s\\n' 'type= raw events' 'count= 1' 'speed= 1.0' 'start data >>'; for i in 1 2 3 4 5 6 7 8 9 10; do printf '%s\\n' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)'; done; } > /data/local/tmp/ctv.txt; monkey -f /data/local/tmp/ctv.txt 1 >/dev/null 2>&1 </dev/null; rm -f /data/local/tmp/ctv.txt; }",
+        "_b(){ _f && { _c; return 0; }; _k 172 3; sleep 2; _k 105 21; sleep 2; _k 108 20; sleep 1; _k 96 23; sleep 2; _f; }",
+        "_t(){ uiautomator dump /data/local/tmp/ctv.xml >/dev/null 2>&1 </dev/null; tr '>' '\\n' </data/local/tmp/ctv.xml 2>/dev/null; rm -f /data/local/tmp/ctv.xml; }",
+        "_n(){ printf '%s\\n' \"$T\" | grep 'id/profile_name\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/\\1/'; }",
+        "_h(){ printf '%s\\n' \"$T\" | grep 'id/profile_name\"' | grep 'selected=\"true\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/\\1/' | head -1; }",
+        "_p(){ T=$(_t); [ -n \"$(_h)\" ] && return 0; _k 172 3; sleep 2; for i in 1 2 3; do _k 105 21; sleep 0.4; done; sleep 0.6; for i in 1 2 3 4 5 6; do T=$(_t); [ -n \"$(_h)\" ] && return 0; if printf '%s\\n' \"$T\" | grep 'focused=\"true\"' | grep -q 'id/profile_icon\"'; then if [ -n \"$(_n)\" ]; then _k 108 20; else _k 96 23; sleep 1; fi; else _k 105 21; fi; sleep 1; done; return 1; }",
+        "_l(){ _p || return 1; printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | sed 's/.* content-desc=\"\\([^\"]*\\)\".*/A\\1/'; printf '%s\\n' \"$T\" | grep -E 'id/(avatar|profile_name)\"' | grep -A1 'id/avatar\"' | grep 'id/profile_name\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/P\\1/'; }",
+        "_e(){ _p || return 1; a=$(_n | grep -nxF -- \"$1\" | head -1 | cut -d: -f1); b=$(_n | grep -nxF -- \"$(_h)\" | head -1 | cut -d: -f1); [ -n \"$a\" ] && [ -n \"$b\" ] || return 1; while [ $b -lt $a ]; do _k 106 22; b=$((b+1)); sleep 0.4; done; while [ $b -gt $a ]; do _k 105 21; b=$((b-1)); sleep 0.4; done; sleep 0.5; T=$(_t); [ \"$(_h)\" = \"$1\" ] || return 1; _k 96 23; sleep 4; T=$(_t); printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | grep -qF \"content-desc=\\\"$1,\"; }",
+        "_a(){ for c in LEANBACK_LAUNCHER LAUNCHER; do echo \"#$c\"; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.$c </dev/null | grep /; done; echo '#3'; pm list packages -3 </dev/null; }",
+        "_o(){ ! am start -a android.intent.action.MAIN -n \"$1\" </dev/null 2>&1 | grep -q Error; }",
+        "_m(){ _k 172 3; sleep 1; _d 172 || return 1; sleep 1.3; _u 172; sleep 1.5; for i in 1 2 3; do _k 106 22; sleep 0.4; done; for i in 1 2 3; do sleep 0.4; T=$(_t); printf '%s\\n' \"$T\" | grep -q 'id/hud_' || return 1; if printf '%s\\n' \"$T\" | grep 'focused=\"true\"' | grep -q 'id/hud_mirroring'; then _k 96 23; return 0; fi; _k 106 22; done; return 1; }",
+        "_r");
+
+    /** Status acima e o que o comando escreveu. */
+    static final class Resposta {
+        final int status; final String corpo;
+        Resposta(int status, String corpo) { this.status = status; this.corpo = corpo; }
+    }
+
+    static String comando(String acao, String valor) {
+        switch (acao) {
+            case "key": { int[] t = TECLAS.get(valor); return t == null ? null : "_k " + t[0] + " " + t[1]; }
+            case "mirror": return "_m";
+            case "profiles": return "_l";
+            // nome vindo da própria tela do Fire TV; entre aspas simples o shell não interpreta nada
+            case "profile": return valor.matches("[^\\p{Cc}]{1,80}") ? "_e '" + valor.replace("'", "'\\''") + "'" : null;
+            case "apps": return "_a";
+            case "open": return valor.matches("[A-Za-z][\\w.]{0,150}/[\\w.$]{1,150}") ? "_o '" + valor + "'" : null;
+            case "search": return "_b";
+            case "clear": return "_c";
+            case "ping": return "true";
+            case "text": return texto(valor);
+            default: return null;
+        }
+    }
+
+    private static String texto(String valor) {
+        StringBuilder linhas = new StringBuilder();
+        int n = 0;
+        for (char c : Normalizer.normalize(valor, Normalizer.Form.NFD).toLowerCase(Locale.ROOT).toCharArray()) {
+            int i = " .,-@/".indexOf(c);
+            String nome = i >= 0 ? new String[] {"SPACE", "PERIOD", "COMMA", "MINUS", "AT", "SLASH"}[i]
+                : (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? String.valueOf(Character.toUpperCase(c)) : null;
+            if (nome == null) continue;
+            linhas.append(" 'DispatchPress(KEYCODE_").append(nome).append(")' 'UserWait(80)'");
+            if (++n == 100) break;
+        }
+        // o monkey digita com pausa entre as letras; "input text" perde letras na busca do Fire TV
+        return n == 0 ? null : "printf '%s\\n' 'type= raw events' 'count= 1' 'speed= 1.0' 'start data >>'" + linhas + " > /data/local/tmp/ctv.txt; "
+            + "monkey -f /data/local/tmp/ctv.txt 1 >/dev/null 2>&1 </dev/null; rm -f /data/local/tmp/ctv.txt";
+    }
+
+    private final RSAPrivateKey chave;
+    private String alvo;
+    private volatile Socket socket;
+    private DataInputStream in;
+    private OutputStream out;
+    private int remoto;
+    private String corpo = "";
+
+    Fire(RSAPrivateKey chave) { this.chave = chave; }
+
+    /** Executa o comando e devolve um dos status acima, com a saída. */
+    synchronized Resposta executar(String ip, String cmd) {
+        for (int tentativa = 0; ; tentativa++) {
+            boolean reaproveitada = socket != null && ip.equals(alvo);
+            try {
+                if (!reaproveitada) {
+                    close();
+                    if (!conectar(ip)) { close(); return new Resposta(SEM_AUTORIZACAO, ""); }
+                    alvo = ip;
+                    rodar(INICIO);
+                }
+                int codigo = rodar(cmd);
+                if (cmd.equals("_m") && codigo == 0) close(); // o Stick sai do Wi-Fi enquanto espelha
+                return new Resposta(codigo == 0 || !cmd.matches("(?s)_[bleom]\\b.*") ? OK : TELA_ERRADA, corpo);
+            } catch (IOException e) {
+                close();
+                // só refaz quando a sessão antiga tinha caído (o Stick dormiu, o Wi-Fi mudou)
+                if (!reaproveitada || tentativa > 0) return new Resposta(SEM_RESPOSTA, "");
+            }
+        }
+    }
+
+    /** Encerra mesmo que outra thread esteja esperando a autorização. */
+    void interromper() {
+        Socket s = socket;
+        if (s != null) try { s.close(); } catch (IOException jaFechado) { /* nada a fazer */ }
+    }
+
+    @Override public synchronized void close() {
+        if (socket != null) try { socket.close(); } catch (IOException jaFechado) { /* nada a fazer */ }
+        socket = null;
+        alvo = null;
+    }
+
+    private boolean conectar(String ip) throws IOException {
+        socket = new Socket();
+        socket.setTcpNoDelay(true);
+        socket.connect(new InetSocketAddress(ip, 5555), 3000);
+        socket.setSoTimeout(5000);
+        in = new DataInputStream(socket.getInputStream());
+        out = socket.getOutputStream();
+        enviar(CNXN, 0x01000000, LIMITE, "host::\0".getBytes(StandardCharsets.UTF_8));
+        Pacote p = receber();
+        if (p.cmd == AUTH) {
+            enviar(AUTH, 2, 0, assinar(p.dados));
+            p = receber();
+            if (p.cmd == AUTH) { // chave nova: o Fire TV mostra o aviso e responde quando a pessoa aceita
+                enviar(AUTH, 3, 0, (chavePublica() + " controle-da-tv\0").getBytes(StandardCharsets.UTF_8));
+                socket.setSoTimeout(180000); // se a conexão cair, o Fire TV fecha o aviso
+                try { p = receber(); } catch (IOException naoAceito) { return false; }
+            }
+        }
+        if (p.cmd != CNXN) return false;
+        socket.setSoTimeout(45000);
+        enviar(OPEN, 1, 0, "exec:sh\0".getBytes(StandardCharsets.UTF_8));
+        p = receber();
+        if (p.cmd != OKAY) throw new IOException("shell recusado");
+        remoto = p.arg0;
+        return true;
+    }
+
+    private int rodar(String cmd) throws IOException {
+        byte[] b = (cmd + "\necho __fim$?\n").getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream saida = new ByteArrayOutputStream(); // em bytes: um acento pode vir partido entre pacotes
+        for (int i = 0; i < b.length; i += LIMITE) {
+            enviar(WRTE, 1, remoto, java.util.Arrays.copyOfRange(b, i, Math.min(b.length, i + LIMITE)));
+            for (Pacote p; (p = receber()).cmd != OKAY; ) tratar(p, saida);
+        }
+        for (Matcher m; ; ) {
+            String s = new String(saida.toByteArray(), StandardCharsets.UTF_8);
+            m = FIM.matcher(s);
+            if (m.find()) { corpo = s.substring(0, m.start()); return Integer.parseInt(m.group(1)); }
+            tratar(receber(), saida);
+        }
+    }
+
+    private void tratar(Pacote p, ByteArrayOutputStream saida) throws IOException {
+        if (p.cmd == CLSE) throw new IOException("shell encerrado");
+        if (p.cmd != WRTE) return;
+        saida.write(p.dados, 0, p.dados.length);
+        enviar(OKAY, 1, remoto, new byte[0]);
+    }
+
+    private static final class Pacote { int cmd, arg0; byte[] dados; }
+
+    private Pacote receber() throws IOException {
+        byte[] h = new byte[24];
+        in.readFully(h);
+        ByteBuffer b = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN);
+        Pacote p = new Pacote();
+        p.cmd = b.getInt();
+        p.arg0 = b.getInt();
+        b.getInt();
+        int n = b.getInt();
+        if (n < 0 || n > 1 << 20) throw new IOException("pacote inválido");
+        p.dados = new byte[n];
+        in.readFully(p.dados);
+        return p;
+    }
+
+    private void enviar(int cmd, int a, int b, byte[] d) throws IOException {
+        int soma = 0;
+        for (byte x : d) soma += x & 0xff;
+        ByteBuffer p = ByteBuffer.allocate(24 + d.length).order(ByteOrder.LITTLE_ENDIAN);
+        p.putInt(cmd).putInt(a).putInt(b).putInt(d.length).putInt(soma).putInt(~cmd).put(d);
+        out.write(p.array());
+        out.flush();
+    }
+
+    private byte[] assinar(byte[] token) {
+        byte[] m = new byte[256];
+        int ini = m.length - token.length - SHA1.length;
+        java.util.Arrays.fill(m, 2, ini - 1, (byte) 0xff);
+        m[1] = 1;
+        System.arraycopy(SHA1, 0, m, ini, SHA1.length);
+        System.arraycopy(token, 0, m, ini + SHA1.length, token.length);
+        byte[] r = new BigInteger(1, m).modPow(chave.getPrivateExponent(), chave.getModulus()).toByteArray();
+        byte[] s = new byte[256];
+        int n = Math.min(r.length, 256);
+        System.arraycopy(r, r.length - n, s, 256 - n, n);
+        return s;
+    }
+
+    /** Formato de chave pública do adb: tamanho, -1/n mod 2^32, n, 2^4096 mod n e expoente. */
+    String chavePublica() {
+        BigInteger n = chave.getModulus(), r32 = BigInteger.ONE.shiftLeft(32);
+        ByteBuffer b = ByteBuffer.allocate(524).order(ByteOrder.LITTLE_ENDIAN);
+        b.putInt(64).putInt(r32.subtract(n.mod(r32).modInverse(r32)).intValue());
+        b.put(invertido(n)).put(invertido(BigInteger.ONE.shiftLeft(4096).mod(n))).putInt(EXPOENTE.intValue());
+        return Base64.getEncoder().encodeToString(b.array());
+    }
+
+    private static byte[] invertido(BigInteger v) {
+        byte[] b = v.toByteArray(), r = new byte[256];
+        for (int i = 0; i < 256 && i < b.length; i++) r[i] = b[b.length - 1 - i];
+        return r;
+    }
+}

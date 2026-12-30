@@ -1,0 +1,5 @@
+android/build/
+*.keystore
+*.apk
+*.idsig
+adbkey*

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app">Controle da TV</string>
+  <string name="repo" translatable="false">Gil1513/controle-tv</string>
+  <string name="falha_instalar">A atualização não foi instalada. Tente de novo.</string>
+  <string name="fale">Diga o texto para digitar</string>
+  <color name="fundo">#171B24</color>
+  <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/fundo</item>
+    <item name="android:statusBarColor">@color/fundo</item>
+    <item name="android:navigationBarColor">@color/fundo</item>
+  </style>
+</resources>
