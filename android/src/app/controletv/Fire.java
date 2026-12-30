@@ -27,6 +27,7 @@ final class Fire implements Closeable {
 
     private static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f, OKAY = 0x59414b4f, WRTE = 0x45545257, CLSE = 0x45534c43;
     private static final int LIMITE = 4096;
+    private static final long PARADA = 10_000_000_000L; // 10 s sem uso
     private static final byte[] SHA1 = {0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14};
     private static final BigInteger EXPOENTE = BigInteger.valueOf(65537);
     private static final Pattern FIM = Pattern.compile("__fim(\\d+)\n");
@@ -107,6 +108,7 @@ final class Fire implements Closeable {
     private OutputStream out;
     private int remoto;
     private String corpo = "";
+    private long usada;
 
     Fire(RSAPrivateKey chave) { this.chave = chave; }
 
@@ -114,20 +116,25 @@ final class Fire implements Closeable {
     synchronized Resposta executar(String ip, String cmd) {
         for (int tentativa = 0; ; tentativa++) {
             boolean reaproveitada = socket != null && ip.equals(alvo);
+            // o Stick pode ter reiniciado calado: confere a sessão parada (e onde está o controle físico) antes de mandar o comando
+            if (reaproveitada && System.nanoTime() - usada > PARADA) {
+                try { rodar("_r", 4000); } catch (IOException morta) { close(); reaproveitada = false; }
+            }
             try {
                 if (!reaproveitada) {
                     close();
                     if (!conectar(ip)) { close(); return new Resposta(SEM_AUTORIZACAO, ""); }
                     alvo = ip;
-                    rodar(INICIO);
+                    rodar(INICIO, 10000);
                 }
-                int codigo = rodar(cmd);
+                int codigo = rodar(cmd, cmd.startsWith("_k ") || cmd.equals("true") ? 10000 : 45000);
+                usada = System.nanoTime();
                 if (cmd.equals("_m") && codigo == 0) close(); // o Stick sai do Wi-Fi enquanto espelha
                 return new Resposta(codigo == 0 || !cmd.matches("(?s)_[bleom]\\b.*") ? OK : TELA_ERRADA, corpo);
             } catch (IOException e) {
                 close();
-                // só refaz quando a sessão antiga tinha caído (o Stick dormiu, o Wi-Fi mudou)
-                if (!reaproveitada || tentativa > 0) return new Resposta(SEM_RESPOSTA, "");
+                // só refaz quando a sessão antiga foi fechada; se o tempo esgotou, o comando pode ter sido feito
+                if (!reaproveitada || tentativa > 0 || e instanceof SocketTimeoutException) return new Resposta(SEM_RESPOSTA, "");
             }
         }
     }
@@ -163,7 +170,7 @@ final class Fire implements Closeable {
             }
         }
         if (p.cmd != CNXN) return false;
-        socket.setSoTimeout(45000);
+        socket.setSoTimeout(5000);
         enviar(OPEN, 1, 0, "exec:sh\0".getBytes(StandardCharsets.UTF_8));
         p = receber();
         if (p.cmd != OKAY) throw new IOException("shell recusado");
@@ -171,7 +178,8 @@ final class Fire implements Closeable {
         return true;
     }
 
-    private int rodar(String cmd) throws IOException {
+    private int rodar(String cmd, int ms) throws IOException {
+        socket.setSoTimeout(ms);
         byte[] b = (cmd + "\necho __fim$?\n").getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream saida = new ByteArrayOutputStream(); // em bytes: um acento pode vir partido entre pacotes
         for (int i = 0; i < b.length; i += LIMITE) {

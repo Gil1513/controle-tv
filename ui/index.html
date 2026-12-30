@@ -348,7 +348,7 @@ function mostrarEstado() {
   const [t, erro] = modo === 'fire'
     ? fireEstado === null ? ['Conectando. Aceite o aviso na TV com o controle do Fire TV.', false]
       : fireEstado === 401 ? ['Falta autorizar na TV. Toque para tentar de novo', true]
-      : fireEstado === 0 ? ['Sem resposta. Toque para escolher o Fire TV', true] : ['Conectado', false]
+      : fireEstado === 0 ? ['Sem resposta. Tentando de novo. Toque para escolher outro', true] : ['Conectado', false]
     : conectada === null ? ['Conectando…', false] : conectada ? ['Conectada', false] : ['Sem resposta. Toque para escolher a TV', true];
   $('#estado').textContent = t; $('#estado').classList.toggle('erro', erro);
 }
@@ -410,7 +410,9 @@ function fireLer(acao, valor) {
   // sem autorização, cada comando abriria outro aviso na TV e derrubaria o anterior
   if (acao !== 'ping' && (fireEstado === null || fireEstado === 401)) { mostrarEstado(); return Promise.resolve({ status: fireEstado ?? 0 }); }
   pendentesF++;
-  const r = filaF.then(() => pedirFire(acao, valor)).catch(() => ({ status: 0 })).then(r => {
+  const pedida = performance.now();
+  // tecla que ficou presa na fila não vale mais: solta depois, ela andaria e escolheria coisas sozinha na TV
+  const r = filaF.then(() => acao === 'key' && performance.now() - pedida > 1500 ? { status: fireEstado ?? 0 } : pedirFire(acao, valor)).catch(() => ({ status: 0 })).then(r => {
     fireEstado = r.status === 409 ? 200 : r.status; mostrarEstado(); return r;
   }).finally(() => pendentesF--);
   filaF = r;
@@ -466,6 +468,9 @@ function trocar(m) {
   if (f) pedirAlexa('estado').catch(() => {}); // só acorda o canal de voz; o botão trata as falhas
   if (f && fireEstado !== 200 && !pendentesF) { fireEstado = null; mostrarEstado(); fire('ping'); }
 }
+// o Stick reiniciou ou saiu do Wi-Fi: volta sozinho quando ele responder. Espelhando, ele fica fora de propósito
+const religar = () => { if (modo === 'fire' && !document.hidden && !espelhando && !pendentesF) fire('ping'); };
+setInterval(() => { if (fireEstado === 0) religar(); }, 4000);
 $('#mTv').addEventListener('click', () => trocar('tv'));
 $('#mFire').addEventListener('click', () => trocar('fire'));
 

@@ -64,7 +64,8 @@ export function comando(acao, valor) {
     + 'monkey -f /data/local/tmp/ctv.txt 1 >/dev/null 2>&1 </dev/null; rm -f /data/local/tmp/ctv.txt';
 }
 
-let sessao = null; // { alvo, proc }
+let sessao = null; // { alvo, proc, usada }
+const PARADA = 10000; // ms sem uso
 let fila = Promise.resolve();
 
 async function abrir(ip) {
@@ -84,10 +85,18 @@ async function abrir(ip) {
   proc.on('error', () => {}); proc.stdin.on('error', () => {}); // a falha aparece em executar()
   proc.stdout.setEncoding('utf8');
   sessao = { alvo, proc };
-  await executar(INICIO);
+  await executar(INICIO, 10000);
   return sessao;
 }
-function executar(cmd, ms = 45000) {
+// o adb demora a notar que o Stick sumiu e segue dizendo "device": é preciso desconectar
+async function derrubar() {
+  const s = sessao;
+  sessao = null;
+  if (!s) return;
+  s.proc.kill();
+  await run(ADB, ['disconnect', s.alvo], { timeout: 8000 }).catch(() => {}); // já desconectado: tudo bem
+}
+function executar(cmd, ms) {
   const { proc } = sessao;
   return new Promise((ok, no) => {
     let saida = '';
@@ -103,12 +112,17 @@ function executar(cmd, ms = 45000) {
 export function fire(ip, cmd) {
   const r = fila.then(async () => {
     try {
-      const s = await abrir(ip);
+      let s = await abrir(ip);
+      // o Stick pode ter reiniciado calado: confere a sessão parada (e onde está o controle físico) antes de mandar o comando
+      if (s.usada && Date.now() - s.usada > PARADA) {
+        try { await executar('_r', 4000); } catch { await derrubar(); s = await abrir(ip); }
+      }
       if (s.status !== undefined) return { status: s.status };
-      const { codigo, corpo } = await executar(cmd);
+      const { codigo, corpo } = await executar(cmd, /^(_k |true$)/.test(cmd) ? 10000 : 45000);
+      sessao.usada = Date.now();
       if (cmd === '_m' && codigo === 0) { sessao.proc.kill(); sessao = null; } // o Stick sai do Wi-Fi enquanto espelha
       return { status: codigo === 0 || !/^_[bleom]\b/.test(cmd) ? 200 : 409, body: corpo };
-    } catch { sessao?.proc.kill(); sessao = null; return { status: 0 }; }
+    } catch { await derrubar(); return { status: 0 }; }
   });
   fila = r;
   return r;
