@@ -69,6 +69,8 @@ html:has(dialog[open]){overflow:hidden}
 @media(max-height:640px){.palco{gap:16px;justify-content:flex-start}#perfis button,#perfis :is(svg,img){width:104px}#perfis :is(svg,img){height:104px}}
 @media(hover:hover){#perfis button:hover:enabled :is(svg,img){box-shadow:0 0 0 4px var(--fundo),0 0 0 7px var(--suave)}}
 @media(prefers-reduced-motion:no-preference){#perfis :is(svg,img){transition:transform .18s}#perfis button:active :is(svg,img){transform:scale(.95)}#perfis .indo :is(svg,img){animation:indo 1.1s ease-in-out infinite alternate}@keyframes indo{to{transform:scale(1.08)}}}
+.retrato :is(svg,img){display:block;width:104px;height:104px;border-radius:24px;object-fit:cover;margin:0 auto 16px}
+#dQuem h2,#dQuem p{text-align:center;text-wrap:balance}
 #perfis button{position:relative}
 #perfis.editando button::after{content:'';position:absolute;top:-8px;right:-8px;width:44px;height:44px;border-radius:50%;background:var(--fundo) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16 5l3 3L8 19z'/%3E%3C/svg%3E") center/22px no-repeat}
 #previa{display:grid;place-items:center;margin-bottom:16px}
@@ -266,6 +268,15 @@ input{width:100%;min-height:52px;padding:0 14px;background:var(--tecla);border:1
     <button id="lerPerfis">Buscar perfis na TV</button>
   </div>
 </dialog>
+<dialog id="dQuem" aria-labelledby="hQuem">
+  <div class="retrato" id="retratoQ"></div>
+  <h2 id="hQuem"></h2>
+  <p id="txtQ"></p>
+  <button class="forte" id="simQ"></button>
+  <button id="ficarQ"></button>
+  <p class="dica" id="dicaQ" role="status"></p>
+</dialog>
+
 <dialog id="dFoto" aria-labelledby="hFoto">
   <h2 id="hFoto">Editar perfil</h2>
   <div id="previa"></div>
@@ -343,12 +354,12 @@ function estado(ok) {
   if (!ok) { $('#vol').textContent = '–'; luz({}); nomeLido = false; }
 }
 // Fire TV: null conectando, 200 conectado, 401 falta autorizar, 0 sem resposta
-let fireEstado = null;
+let fireEstado = null, certo = false; // certo: o perfil em uso na TV foi confirmado agora
 function mostrarEstado() {
   const [t, erro] = modo === 'fire'
     ? fireEstado === null ? ['Conectando. Aceite o aviso na TV com o controle do Fire TV.', false]
       : fireEstado === 401 ? ['Falta autorizar na TV. Toque para tentar de novo', true]
-      : fireEstado === 0 ? ['Sem resposta. Tentando de novo. Toque para escolher outro', true] : ['Conectado', false]
+      : fireEstado === 0 ? ['Sem resposta. Tentando de novo. Toque para escolher outro', true] : [certo && perfis.atual ? `Conectado no perfil ${semXml(perfis.atual)}` : 'Conectado', false]
     : conectada === null ? ['Conectando…', false] : conectada ? ['Conectada', false] : ['Sem resposta. Toque para escolher a TV', true];
   $('#estado').textContent = t; $('#estado').classList.toggle('erro', erro);
 }
@@ -413,7 +424,10 @@ function fireLer(acao, valor) {
   const pedida = performance.now();
   // tecla que ficou presa na fila não vale mais: solta depois, ela andaria e escolheria coisas sozinha na TV
   const r = filaF.then(() => acao === 'key' && performance.now() - pedida > 1500 ? { status: fireEstado ?? 0 } : pedirFire(acao, valor)).catch(() => ({ status: 0 })).then(r => {
-    fireEstado = r.status === 409 ? 200 : r.status; mostrarEstado(); return r;
+    const antes = fireEstado;
+    fireEstado = r.status === 409 ? 200 : r.status; if (fireEstado !== 200) certo = false; mostrarEstado();
+    if (fireEstado === 200 && antes !== 200) setTimeout(verPerfil);
+    return r;
   }).finally(() => pendentesF--);
   filaF = r;
   return r;
@@ -471,6 +485,9 @@ function trocar(m) {
 // o Stick reiniciou ou saiu do Wi-Fi: volta sozinho quando ele responder. Espelhando, ele fica fora de propósito
 const religar = () => { if (modo === 'fire' && !document.hidden && !espelhando && !pendentesF) fire('ping'); };
 setInterval(() => { if (fireEstado === 0) religar(); }, 4000);
+// outra pessoa pode trocar o perfil pelo aparelho dela
+setInterval(() => { if (fireEstado === 200 && !document.hidden) verPerfil(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) verPerfil(); });
 $('#mTv').addEventListener('click', () => trocar('tv'));
 $('#mFire').addEventListener('click', () => trocar('fire'));
 
@@ -607,6 +624,7 @@ function lerApps(txt) {
   return [...vistos].map(([k, c]) => ({ nome: nome(k), abrir: c })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 // saída de _l: "A" + descrição do atual, "P" + nome; o nome vai cru de volta para o Fire TV conferir
+const nomeEmUso = (desc, nomes) => nomes.find(n => desc.startsWith(n + ',')) ?? desc.split(',')[0];
 function lerPerfis(txt) {
   const l = txt.split('\n').map(x => x.replace('\r', '')), a = l.find(x => x[0] === 'A')?.slice(1) ?? '';
   const nomes = l.filter(x => x[0] === 'P').map(x => x.slice(1)).filter(Boolean);
@@ -663,7 +681,7 @@ function mostrarPerfis() {
       if (editando) return editarPerfil(n, k);
       nativo?.haptic(); ocuparPerfis(true); b.classList.add('indo'); $('#dPerfis').style.setProperty('--luz', corDe(n, k)); dicaP(`Entrando como ${nome}. Leva uns 20 segundos…`);
       const s = await fire('profile', n);
-      if (s === 200) { perfis.atual = n; guardarPerfis(); }
+      if (s === 200) { definirMeu(n); aceito = ''; perfis.atual = n; certo = true; guardarPerfis(); mostrarEstado(); }
       mostrarPerfis(); ocuparPerfis(false); dicaP('');
       if (s === 200) $('#dPerfis').close();
       else dicaP(s === 409 ? 'A troca não terminou. Veja se a TV pede um PIN ou atualize os perfis.' : 'O Fire TV não respondeu.', true);
@@ -679,12 +697,66 @@ const guardarPerfis = () => localStorage.setItem('perfis ' + ipFire, JSON.string
 $('#lerPerfis').addEventListener('click', async () => {
   ocuparPerfis(true); dicaP('Abrindo os perfis na TV. Leva uns 15 segundos…');
   const r = await fireLer('profiles'), l = r.status === 200 ? lerPerfis(r.body) : null;
-  if (l?.nomes.length) { perfis = l; guardarPerfis(); dicaP(''); } else dicaP('Não consegui abrir os perfis. Aperte Início e tente de novo.', true);
+  if (l?.nomes.length) { perfis = l; certo = !!l.atual; guardarPerfis(); mostrarEstado(); dicaP(''); } else dicaP('Não consegui abrir os perfis. Aperte Início e tente de novo.', true);
   mostrarPerfis(); ocuparPerfis(false);
 });
 for (const b of ['#quem', '#trocarPerfil']) $(b).addEventListener('click', () => {
-  editando = false; mostrarPerfis(); dicaP(perfis.nomes.length ? '' : 'Vou abrir os perfis na TV para copiar os nomes. Isso sai do que está passando.'); $('#dPerfis').showModal();
+  abrirPerfis();
 });
+function abrirPerfis() {
+  editando = false; mostrarPerfis(); dicaP(perfis.nomes.length ? '' : 'Vou abrir os perfis na TV para copiar os nomes. Isso sai do que está passando.'); $('#dPerfis').showModal();
+}
+/* cada aparelho guarda o perfil da sua pessoa e avisa quando a TV está em outro */
+const meu = () => localStorage.getItem('meu ' + ipFire) ?? '';
+const definirMeu = n => localStorage.setItem('meu ' + ipFire, n);
+let aceito = ''; // perfil de outra pessoa em que se escolheu continuar
+function emUso(r) {
+  const d = r.status === 200 ? r.body.split('\n').find(l => l[0] === 'A')?.trim().slice(1) : '';
+  certo = !!d;
+  if (d) { const n = nomeEmUso(d, perfis.nomes); if (n !== aceito) aceito = ''; if (n !== perfis.atual) { perfis.atual = n; guardarPerfis(); if (!$('#dPerfis').open) mostrarPerfis(); } }
+  mostrarEstado();
+  return d ? perfis.atual : '';
+}
+let vendo = false;
+async function verPerfil() { // sem mexer na TV; na tela inicial a leitura fica pronta uns segundos depois
+  if (vendo || modo !== 'fire' || espelhando || fireEstado !== 200) return;
+  vendo = true;
+  try {
+    let r = await fireLer('who');
+    if (r.status === 409) { await new Promise(ok => setTimeout(ok, 4500)); if (fireEstado === 200) r = await fireLer('who'); }
+    const n = emUso(r);
+    if (n && meu() && n !== meu() && n !== aceito && !document.querySelector('dialog[open]')) perguntarPerfil(n);
+  } finally { vendo = false; }
+}
+async function podeAbrir() { // antes de abrir um aplicativo: verdadeiro se for para seguir
+  const n = emUso(await fireLer('whosure'));
+  return !n || n === meu() || n === aceito || perguntarPerfil(n);
+}
+const dicaQ = (t, erro) => { $('#dicaQ').textContent = t; $('#dicaQ').classList.toggle('erro', !!erro); };
+function perguntarPerfil(n) {
+  const d = $('#dQuem'), eu = meu(), i = perfis.nomes.indexOf(n);
+  if (d.open) return false;
+  $('#retratoQ').replaceChildren(retrato(n, Math.max(i, 0)));
+  $('#hQuem').textContent = `A TV está no perfil ${semXml(n)}`;
+  $('#txtQ').textContent = eu ? `Este aparelho usa o perfil ${semXml(eu)}. Trocar leva uns 20 segundos e sai do que está passando na TV.` : 'Esse é o seu perfil? O app vai lembrar e avisar quando a TV estiver em outro.';
+  $('#simQ').textContent = eu ? `Trocar para ${semXml(eu)}` : 'Sim, é o meu';
+  $('#ficarQ').textContent = eu ? `Continuar em ${semXml(n)}` : 'Não, escolher o meu';
+  dicaQ(''); let segue = false;
+  const travar = sim => { $('#simQ').disabled = $('#ficarQ').disabled = sim; };
+  travar(false);
+  return new Promise(ok => {
+    $('#simQ').onclick = async () => {
+      if (!eu) { definirMeu(n); segue = true; return d.close(); }
+      travar(true); dicaQ(`Entrando como ${semXml(eu)}…`);
+      const s = await fire('profile', eu); travar(false);
+      if (s !== 200) return dicaQ(s === 409 ? 'A troca não terminou. Veja se a TV pede um PIN.' : 'O Fire TV não respondeu.', true);
+      perfis.atual = eu; certo = true; guardarPerfis(); mostrarPerfis(); mostrarEstado(); segue = true; d.close();
+    };
+    $('#ficarQ').onclick = () => { if (eu) { aceito = n; segue = true; } d.close(); if (!eu) abrirPerfis(); };
+    d.addEventListener('close', () => ok(segue), { once: true });
+    d.showModal();
+  });
+}
 mostrarPerfis();
 
 let emEdicao = null; // { nome, ordem }
@@ -733,7 +805,9 @@ async function mostrarApps() {
   const pos = a => { const i = recentes.indexOf(a.abrir); return i < 0 ? 99 : i; };
   $('#apps').replaceChildren(...lerApps(r.body).sort((a, b) => pos(a) - pos(b)).map(a => {
     const b = document.createElement('button'); b.textContent = a.nome; if (FUNDOS[a.nome]) b.style.setProperty('--c', FUNDOS[a.nome]);
-    b.addEventListener('click', async () => { nativo?.haptic(); dicaA(`Abrindo ${a.nome}…`); const s = await fire('open', a.abrir); if (s === 200) { recentes = [a.abrir, ...recentes.filter(x => x !== a.abrir)].slice(0, 6); localStorage.setItem('recentes', JSON.stringify(recentes)); } s === 200 ? dicaA(`${a.nome} aberto.`) : dicaA(`${a.nome} não abriu.`, true); });
+    b.addEventListener('click', async () => { nativo?.haptic(); dicaA('Conferindo o perfil da TV…');
+      if (!await podeAbrir()) return dicaA('Escolha o perfil e toque no aplicativo de novo.');
+      dicaA(`Abrindo ${a.nome}…`); const s = await fire('open', a.abrir); if (s === 200) { recentes = [a.abrir, ...recentes.filter(x => x !== a.abrir)].slice(0, 6); localStorage.setItem('recentes', JSON.stringify(recentes)); } s === 200 ? dicaA(`${a.nome} aberto.`) : dicaA(`${a.nome} não abriu.`, true); });
     return b;
   }));
 }

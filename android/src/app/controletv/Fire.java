@@ -51,14 +51,21 @@ final class Fire implements Closeable {
         "_f(){ dumpsys window </dev/null | grep mCurrentFocus | grep -q TextSearch; }",
         "_c(){ { printf '%s\\n' 'type= raw events' 'count= 1' 'speed= 1.0' 'start data >>'; for i in 1 2 3 4 5 6 7 8 9 10; do printf '%s\\n' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)' 'DispatchPress(KEYCODE_DEL)' 'UserWait(30)'; done; } > /data/local/tmp/ctv.txt; monkey -f /data/local/tmp/ctv.txt 1 >/dev/null 2>&1 </dev/null; rm -f /data/local/tmp/ctv.txt; }",
         "_b(){ _f && { _c; return 0; }; _k 172 3; sleep 2; _k 105 21; sleep 2; _k 108 20; sleep 1; _k 96 23; sleep 2; _f; }",
-        "_t(){ uiautomator dump /data/local/tmp/ctv.xml >/dev/null 2>&1 </dev/null; tr '>' '\\n' </data/local/tmp/ctv.xml 2>/dev/null; rm -f /data/local/tmp/ctv.xml; }",
+        "_t(){ uiautomator dump /data/local/tmp/ctv$1.xml >/dev/null 2>&1 </dev/null; tr '>' '\\n' </data/local/tmp/ctv$1.xml 2>/dev/null; rm -f /data/local/tmp/ctv$1.xml; }",
         "_n(){ printf '%s\\n' \"$T\" | grep 'id/profile_name\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/\\1/'; }",
         "_h(){ printf '%s\\n' \"$T\" | grep 'id/profile_name\"' | grep 'selected=\"true\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/\\1/' | head -1; }",
         "_p(){ T=$(_t); [ -n \"$(_h)\" ] && return 0; _k 172 3; sleep 2; for i in 1 2 3; do _k 105 21; sleep 0.4; done; sleep 0.6; for i in 1 2 3 4 5 6; do T=$(_t); [ -n \"$(_h)\" ] && return 0; if printf '%s\\n' \"$T\" | grep 'focused=\"true\"' | grep -q 'id/profile_icon\"'; then if [ -n \"$(_n)\" ]; then _k 108 20; else _k 96 23; sleep 1; fi; else _k 105 21; fi; sleep 1; done; return 1; }",
-        "_l(){ _p || return 1; printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | sed 's/.* content-desc=\"\\([^\"]*\\)\".*/A\\1/'; printf '%s\\n' \"$T\" | grep -E 'id/(avatar|profile_name)\"' | grep -A1 'id/avatar\"' | grep 'id/profile_name\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/P\\1/'; }",
-        "_e(){ _p || return 1; a=$(_n | grep -nxF -- \"$1\" | head -1 | cut -d: -f1); b=$(_n | grep -nxF -- \"$(_h)\" | head -1 | cut -d: -f1); [ -n \"$a\" ] && [ -n \"$b\" ] || return 1; while [ $b -lt $a ]; do _k 106 22; b=$((b+1)); sleep 0.4; done; while [ $b -gt $a ]; do _k 105 21; b=$((b-1)); sleep 0.4; done; sleep 0.5; T=$(_t); [ \"$(_h)\" = \"$1\" ] || return 1; _k 96 23; sleep 4; T=$(_t); printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | grep -qF \"content-desc=\\\"$1,\"; }",
+        "_l(){ _p || return 1; _j \"$(_x)\"; printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | sed 's/.* content-desc=\"\\([^\"]*\\)\".*/A\\1/'; printf '%s\\n' \"$T\" | grep -E 'id/(avatar|profile_name)\"' | grep -A1 'id/avatar\"' | grep 'id/profile_name\"' | sed 's/.* text=\"\\([^\"]*\\)\".*/P\\1/'; }",
+        "_e(){ _p || return 1; a=$(_n | grep -nxF -- \"$1\" | head -1 | cut -d: -f1); b=$(_n | grep -nxF -- \"$(_h)\" | head -1 | cut -d: -f1); [ -n \"$a\" ] && [ -n \"$b\" ] || return 1; while [ $b -lt $a ]; do _k 106 22; b=$((b+1)); sleep 0.4; done; while [ $b -gt $a ]; do _k 105 21; b=$((b-1)); sleep 0.4; done; sleep 0.5; T=$(_t); [ \"$(_h)\" = \"$1\" ] || return 1; _k 96 23; sleep 4; T=$(_t); printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | grep -qF \"content-desc=\\\"$1,\" && _j \"$(_x)\"; }",
+        // perfil em uso: _x lê da tela, _j anota no Stick para todos os aparelhos, _v só confia na nota se ninguém voltou à tela inicial depois dela,
+        // _q confere sem mexer na TV e _y vai à tela inicial se for preciso
+        "_x(){ printf '%s\\n' \"$T\" | grep 'id/profile_icon\"' | sed 's/.* content-desc=\"\\([^\"]*\\)\".*/\\1/' | head -1; }",
+        "_j(){ [ -z \"$1\" ] || printf '%s\\n' \"$(date '+%F %T %s') $1\" > /data/local/tmp/ctv_perfil; }",
+        "_v(){ L=$(dumpsys usagestats </dev/null | grep -E 'type=MOVE_TO.* package=com.amazon.(tv.launcher|ftv.profilepicker) ' | tail -1); [ -n \"$L\" ] && [ -f /data/local/tmp/ctv_perfil ] || return 1; read -r D H S N < /data/local/tmp/ctv_perfil; case \"$L\" in *FOREGROUND*) [ $(( $(date +%s) - S )) -lt 8 ] || return 1;; esac; t=${L#*\\\"}; t=${t%%\\\"*}; [[ \"$D $H\" > \"$t\" ]] || return 1; printf 'A%s\\n' \"$N\"; }",
+        "_q(){ _v && return 0; case \"$L\" in *FOREGROUND*) ( T=$(_t 2); _j \"$(_x)\" ) >/dev/null 2>&1 </dev/null & ;; esac; return 1; }",
+        "_y(){ _v && return 0; case \"$L\" in *FOREGROUND*) ;; *) _k 172 3; sleep 2;; esac; for i in 1 2; do T=$(_t); N=$(_x); [ -n \"$N\" ] && { _j \"$N\"; printf 'A%s\\n' \"$N\"; return 0; }; _k 172 3; sleep 2; done; return 1; }",
         "_a(){ for c in LEANBACK_LAUNCHER LAUNCHER; do echo \"#$c\"; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.$c </dev/null | grep /; done; echo '#3'; pm list packages -3 </dev/null; }",
-        "_o(){ ! am start -a android.intent.action.MAIN -n \"$1\" </dev/null 2>&1 | grep -q Error; }",
+        "_o(){ V=$(_v); am start -a android.intent.action.MAIN -n \"$1\" </dev/null 2>&1 | grep -q Error && return 1; [ -z \"$V\" ] || ( sleep 3; _j \"${V#A}\" ) >/dev/null 2>&1 </dev/null & return 0; }",
         "_m(){ _k 172 3; sleep 1; _d 172 || return 1; sleep 1.3; _u 172; sleep 1.5; for i in 1 2 3; do _k 106 22; sleep 0.4; done; for i in 1 2 3; do sleep 0.4; T=$(_t); printf '%s\\n' \"$T\" | grep -q 'id/hud_' || return 1; if printf '%s\\n' \"$T\" | grep 'focused=\"true\"' | grep -q 'id/hud_mirroring'; then _k 96 23; return 0; fi; _k 106 22; done; return 1; }",
         "_r");
 
@@ -76,6 +83,8 @@ final class Fire implements Closeable {
             // nome vindo da própria tela do Fire TV; entre aspas simples o shell não interpreta nada
             case "profile": return valor.matches("[^\\p{Cc}]{1,80}") ? "_e '" + valor.replace("'", "'\\''") + "'" : null;
             case "apps": return "_a";
+            case "who": return "_q";
+            case "whosure": return "_y";
             case "open": return valor.matches("[A-Za-z][\\w.]{0,150}/[\\w.$]{1,150}") ? "_o '" + valor + "'" : null;
             case "search": return "_b";
             case "clear": return "_c";
@@ -127,10 +136,10 @@ final class Fire implements Closeable {
                     alvo = ip;
                     rodar(INICIO, 10000);
                 }
-                int codigo = rodar(cmd, cmd.startsWith("_k ") || cmd.equals("true") ? 10000 : 45000);
+                int codigo = rodar(cmd, cmd.startsWith("_k ") || cmd.equals("true") || cmd.equals("_q") ? 10000 : 45000);
                 usada = System.nanoTime();
                 if (cmd.equals("_m") && codigo == 0) close(); // o Stick sai do Wi-Fi enquanto espelha
-                return new Resposta(codigo == 0 || !cmd.matches("(?s)_[bleom]\\b.*") ? OK : TELA_ERRADA, corpo);
+                return new Resposta(codigo == 0 || !cmd.matches("(?s)_[bleomqy]\\b.*") ? OK : TELA_ERRADA, corpo);
             } catch (IOException e) {
                 close();
                 // só refaz quando a sessão antiga foi fechada; se o tempo esgotou, o comando pode ter sido feito
