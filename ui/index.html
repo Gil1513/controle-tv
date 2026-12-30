@@ -669,7 +669,7 @@ function ocuparPerfis(sim) { $('#perfis').setAttribute('aria-busy', sim); $('#pe
 $('#turma').innerHTML = avatar(1) + avatar(0) + avatar(4);
 let editando = false;
 function mostrarPerfis() {
-  const i = perfis.nomes.indexOf(perfis.atual);
+  const i = perfis.atual ? Math.max(perfis.nomes.indexOf(perfis.atual), 0) : -1;
   if (i < 0) $('#quem').innerHTML = SEM_PERFIL; else $('#quem').replaceChildren(retrato(perfis.atual, i));
   $('#miniPerfil').replaceChildren($('#quem').firstChild.cloneNode(true));
   $('#dPerfis').style.setProperty('--luz', i < 0 ? CORES[0] : corDe(perfis.atual, i));
@@ -681,7 +681,7 @@ function mostrarPerfis() {
       if (editando) return editarPerfil(n, k);
       nativo?.haptic(); ocuparPerfis(true); b.classList.add('indo'); $('#dPerfis').style.setProperty('--luz', corDe(n, k)); dicaP(`Entrando como ${nome}. Leva uns 15 segundos…`);
       const s = await fire('profile', n);
-      if (s === 200) { definirMeu(n); aceito = ''; perfis.atual = n; certo = true; guardarPerfis(); mostrarEstado(); setTimeout(verPerfil, 9000); }
+      if (s === 200) { definirMeu(n); perfis.atual = n; certo = true; guardarPerfis(); mostrarEstado(); setTimeout(verPerfil, 9000); }
       mostrarPerfis(); ocuparPerfis(false); dicaP('');
       if (s === 200) $('#dPerfis').close();
       else dicaP(s === 409 ? 'A troca não terminou. Veja se a TV pede um PIN ou atualize os perfis.' : 'O Fire TV não respondeu.', true);
@@ -709,11 +709,10 @@ function abrirPerfis() {
 /* cada aparelho guarda o perfil da sua pessoa e avisa quando a TV está em outro */
 const meu = () => localStorage.getItem('meu ' + ipFire) ?? '';
 const definirMeu = n => localStorage.setItem('meu ' + ipFire, n);
-let aceito = ''; // perfil de outra pessoa em que se escolheu continuar
 function emUso(r) {
   const d = r.status === 200 ? r.body.split('\n').find(l => l[0] === 'A')?.trim().slice(1) : '';
   certo = !!d;
-  if (d) { const n = nomeEmUso(d, perfis.nomes); if (n !== aceito) aceito = ''; if (n !== perfis.atual) { perfis.atual = n; guardarPerfis(); if (!$('#dPerfis').open) mostrarPerfis(); } }
+  if (d) { const n = nomeEmUso(d, perfis.nomes); if (n !== perfis.atual) { perfis.atual = n; guardarPerfis(); if (!$('#dPerfis').open) mostrarPerfis(); } }
   mostrarEstado();
   return d ? perfis.atual : '';
 }
@@ -725,12 +724,12 @@ async function verPerfil() { // sem mexer na TV; na tela inicial a leitura fica 
     let r = await fireLer('who');
     if (r.status === 409) { await new Promise(ok => setTimeout(ok, 4500)); if (fireEstado === 200) r = await fireLer('who'); }
     const n = emUso(r);
-    if (n && meu() && n !== meu() && n !== aceito && !document.querySelector('dialog[open]')) perguntarPerfil(n);
+    if (n && meu() && n !== meu() && !document.querySelector('dialog[open]')) perguntarPerfil(n);
   } finally { vendo = false; }
 }
 async function podeAbrir() { // antes de abrir um aplicativo: verdadeiro se for para seguir
   const n = emUso(await fireLer('whosure'));
-  return !n || n === meu() || n === aceito || perguntarPerfil(n);
+  return !n || n === meu() || perguntarPerfil(n);
 }
 const dicaQ = (t, erro) => { $('#dicaQ').textContent = t; $('#dicaQ').classList.toggle('erro', !!erro); };
 function perguntarPerfil(n) {
@@ -738,7 +737,7 @@ function perguntarPerfil(n) {
   if (d.open) return false;
   $('#retratoQ').replaceChildren(retrato(n, Math.max(i, 0)));
   $('#hQuem').textContent = `A TV está no perfil ${semXml(n)}`;
-  $('#txtQ').textContent = eu ? `Este aparelho usa o perfil ${semXml(eu)}. Trocar leva uns 15 segundos e sai do que está passando na TV.` : 'Esse é o seu perfil? O app vai lembrar e avisar quando a TV estiver em outro.';
+  $('#txtQ').textContent = eu ? `Este aparelho usa o perfil ${semXml(eu)}. Trocar leva uns 15 segundos e sai do que está passando na TV. Se continuar, ele passa a usar ${semXml(n)}.` : 'Esse é o seu perfil? O app vai lembrar e avisar quando a TV estiver em outro.';
   $('#simQ').textContent = eu ? `Trocar para ${semXml(eu)}` : 'Sim, é o meu';
   $('#ficarQ').textContent = eu ? `Continuar em ${semXml(n)}` : 'Não, escolher o meu';
   dicaQ(''); let segue = false;
@@ -753,7 +752,7 @@ function perguntarPerfil(n) {
       perfis.atual = eu; certo = true; guardarPerfis(); mostrarPerfis(); mostrarEstado(); setTimeout(verPerfil, 9000); // confere o nome quando o Stick terminar
       segue = true; d.close();
     };
-    $('#ficarQ').onclick = () => { if (eu) { aceito = n; segue = true; } d.close(); if (!eu) abrirPerfis(); };
+    $('#ficarQ').onclick = () => { if (eu) { definirMeu(n); mostrarPerfis(); mostrarEstado(); segue = true; } d.close(); if (!eu) abrirPerfis(); };
     d.addEventListener('close', () => ok(segue), { once: true });
     d.showModal();
   });
