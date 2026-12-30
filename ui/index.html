@@ -829,7 +829,14 @@ if (nativo?.atualizavel()) {
     catch { $('#novaTxt').textContent = 'O download falhou. Tente de novo.'; }
     b.disabled = false;
   });
-  verificarVersao().catch(() => {}); // sem internet ao abrir: o controle funciona igual
+  // toda vez que o app aparece na tela; o GitHub limita a 60 consultas por hora, daí o intervalo de 2 minutos
+  let ultima = -Infinity;
+  window.__aoVoltar = () => {
+    if (!$('#nova').hidden || performance.now() - ultima < 120000) return;
+    ultima = performance.now();
+    verificarVersao().catch(() => { ultima = -Infinity; }); // sem internet: o controle funciona igual e tenta na próxima
+  };
+  window.__aoVoltar();
 }
 
 trocar(modo);

@@ -105,7 +105,7 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() { voltar(); } // Android 12 e anteriores
 
     @Override protected void onPause() { super.onPause(); web.onPause(); if (gravando) filaAlexa.execute(this::pararVoz); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); web.evaluateJavascript("window.__aoVoltar && window.__aoVoltar()", null); }
     @Override protected void onDestroy() { rede.shutdownNow(); filaFire.shutdownNow(); filaAlexa.shutdown(); if (fire != null) new Thread(fire::interromper).start(); web.destroy(); super.onDestroy(); }
 
     @Override protected void onActivityResult(int pedido, int resultado, Intent dados) {
