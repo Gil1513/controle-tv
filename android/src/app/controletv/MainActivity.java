@@ -9,10 +9,13 @@ import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.net.Uri;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.view.HapticFeedbackConstants;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -57,7 +60,8 @@ public class MainActivity extends Activity {
     private Alexa alexa;
     private volatile boolean gravando;
     private Thread microfone; // usado só na filaAlexa
-    private static final int FALA = 1;
+    private static final int FALA = 1, FOTO = 2;
+    private ValueCallback<Uri[]> foto; // resposta que a página espera
     private int idFala;
     private WebView web;
 
@@ -77,6 +81,14 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
         });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> resposta, FileChooserParams p) {
+                if (foto != null) foto.onReceiveValue(null);
+                foto = resposta;
+                try { startActivityForResult(p.createIntent(), FOTO); return true; }
+                catch (ActivityNotFoundException semGaleria) { foto = null; return false; }
+            }
+        });
         web.addJavascriptInterface(new Ponte(), "Android");
         FrameLayout raiz = new FrameLayout(this);
         raiz.addView(web);
@@ -85,8 +97,12 @@ public class MainActivity extends Activity {
             return i.consumeSystemWindowInsets();
         });
         setContentView(raiz);
+        if (android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::voltar);
         web.loadUrl("file:///android_asset/index.html");
     }
+
+    private void voltar() { web.evaluateJavascript("window.__voltar()", r -> { if (!"true".equals(r)) finish(); }); }
+    @Override public void onBackPressed() { voltar(); } // Android 12 e anteriores
 
     @Override protected void onPause() { super.onPause(); web.onPause(); if (gravando) filaAlexa.execute(this::pararVoz); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
@@ -94,6 +110,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int pedido, int resultado, Intent dados) {
         super.onActivityResult(pedido, resultado, dados);
+        if (pedido == FOTO && foto != null) {
+            foto.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultado, dados));
+            foto = null;
+        }
         if (pedido != FALA) return;
         List<String> r = resultado == RESULT_OK && dados != null ? dados.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
         if (r == null || r.isEmpty()) responder(idFala, 204, ""); else responder(idFala, 200, r.get(0));
